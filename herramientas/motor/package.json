@@ -1,0 +1,14 @@
+{
+  "name": "casa-motor",
+  "private": true,
+  "type": "module",
+  "description": "Empaqueta Three.js en beta/lib/motor.min.js (un script clásico: la página abre sin módulos ni internet)",
+  "scripts": {
+    "construir": "node construir.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
+    "three-mesh-bvh": "^0.10.1"
+  }
+}
