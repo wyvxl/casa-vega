@@ -332,21 +332,30 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
   camPre.matrixAutoUpdate = camPre.matrixWorldAutoUpdate = false;
   /* Qué entra en la pasada de profundidad (capa 1): lo opaco. Las hojas no, que llevan su propia oscuridad. Se corre otra vez
      cuando llega algo nuevo a la escena (un personaje) */
-  I.censo = (root = scene) => root.traverse(o => {
+  const esc = new Vector3(), CHICA = .6;
+  // Capa 2, la de la pasada previa: solo piezas de más de CHICA metros de radio. Las pequeñas tapan poco y cuestan otra llamada de dibujo
+  const grande = o => {
+    if (o.isInstancedMesh) return true;
+    const g = o.geometry, tenia = g.boundingSphere; if (!tenia) g.computeBoundingSphere();
+    const r = g.boundingSphere.radius * esc.setFromMatrixScale(o.matrixWorld).length() / 1.732; if (!tenia) g.boundingSphere = null;
+    return r >= CHICA;
+  };
+  I.censo = (root = scene) => { root.updateMatrixWorld(); root.traverse(o => {
     if (!o.isMesh) return;
     const ms = Array.isArray(o.material) ? o.material : [o.material];
     if (ms.every(m => m && m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !(m.defines && 'HOJA' in m.defines))) o.layers.enable(1); else o.layers.disable(1);
-  });
-  function preparaPre() {
+    if (o.layers.isEnabled(1) && grande(o)) o.layers.enable(2); else o.layers.disable(2);
+  }); };
+  function preparaPre(capa) {
     camPre.projectionMatrix.copy(camera.projectionMatrix); camPre.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     camPre.matrixWorld.copy(camera.matrixWorld); camPre.matrixWorldInverse.copy(camera.matrixWorldInverse); camPre.near = camera.near; camPre.far = camera.far;
-    camPre.layers.set(1);
+    camPre.layers.set(capa);
   }
   function oclusion(fase) {
     if (!I.ao) { G.uAO.value = blanco; return; }
     const sm = renderer.shadowMap.needsUpdate, fondo = scene.background, fog = scene.fog;
     renderer.shadowMap.needsUpdate = false; scene.background = null;
-    preparaPre();
+    preparaPre(1);
     scene.overrideMaterial = depthMat; renderer.setRenderTarget(pre); renderer.render(scene, camPre);
     scene.overrideMaterial = null; scene.background = fondo; scene.fog = fog; renderer.shadowMap.needsUpdate = sm;
     const e = camera.projectionMatrix.elements, U = mAO.uniforms;
@@ -360,8 +369,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     renderer.setRenderTarget(hdr);
     if (I.previa) {                                            // primero solo la profundidad: así cada pixel se pinta una vez
       const sm = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
-      preparaPre(); scene.overrideMaterial = soloZ; renderer.render(scene, camPre); scene.overrideMaterial = null; renderer.shadowMap.needsUpdate = sm;
-      renderer.autoClear = false; renderer.render(scene, camera); renderer.autoClear = true;
+      preparaPre(2); scene.overrideMaterial = soloZ; renderer.render(scene, camPre); scene.overrideMaterial = null; renderer.shadowMap.needsUpdate = sm;
+      renderer.autoClear = scene.matrixWorldAutoUpdate = false; renderer.render(scene, camera); renderer.autoClear = scene.matrixWorldAutoUpdate = true;   // las posiciones ya las puso la previa
     } else renderer.render(scene, camera);
   }
   function sale(fuente, acumulado) {
@@ -382,8 +391,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     correr(mSale, null);
   }
 
-  // Un cuadro normal: en el juego y mientras la cámara o la casa se mueven
-  I.cuadro = () => { G.uDomo.value.w = 0; I.n = 0; escena(0); sale(hdr.texture, false); };
+  // Un cuadro normal: en el juego y mientras la cámara o la casa se mueven. Bordes con 2 muestras; la vista quieta usa 4
+  I.cuadro = () => { I.muestras(2); G.uDomo.value.w = 0; I.n = 0; escena(0); sale(hdr.texture, false); };
 
   /* Un cuadro más de la vista quieta. Devuelve false cuando ya no hace falta seguir. Cada uno corre la cámara menos de un
      pixel, el sol dentro de su disco y toma otra dirección del cielo (sucesión R2: cualquier cantidad queda bien repartida) */
@@ -411,6 +420,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     if (I.n >= I.total) return false;
     if (!I.n) {                                                // arranca del último cuadro en movimiento, así no se nota el cambio
       lienzos(); mSuma.uniforms.tN.value = hdr.texture; mSuma.uniforms.tV.value = null; mSuma.uniforms.uK.value = 1; correr(mSuma, acu[1]); acu.reverse();
+      I.muestras(4);                                           // después de copiarlo: cambiar las muestras borra hdr
     }
     muestra(I.n++); sale(acu[0].texture, true);
     if (I.n >= I.total) renderer.shadowMap.needsUpdate = true;   // que el próximo cuadro normal traiga el sol en su lugar

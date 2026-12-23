@@ -6103,7 +6103,9 @@
   const wake = (ms = 1000) => { wakeUntil = Math.max(wakeUntil, performance.now() + ms); };
   const reshadow = () => { renderer.shadowMap.needsUpdate = true; wake(); };
   ['pointerdown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, () => wake(), { capture: true, passive: true }));
-  ['pointermove', 'touchmove'].forEach(t => canvas.addEventListener(t, () => wake(), { passive: true }));
+  // Pasar el mouse sin arrastrar solo cambia el cursor: no se redibuja, para no botar la imagen ya afinada. Midiendo sí, que la línea lo sigue
+  canvas.addEventListener('pointermove', e => { if (e.buttons || MEASURE.on) wake(); }, { passive: true });
+  canvas.addEventListener('touchmove', () => wake(), { passive: true });
   ['pointerup', 'click', 'input', 'change', 'keydown'].forEach(t => window.addEventListener(t, reshadow, { capture: true, passive: true }));
   ['visibilitychange', 'pageshow', 'focus'].forEach(t => window.addEventListener(t, reshadow));
   canvas.addEventListener('webglcontextrestored', reshadow);
