@@ -6161,6 +6161,14 @@
     if (movSum / movN > 0.025 && PR.move > 0.7) { PR.move = Math.max(0.7, PR.move * 0.85); orbitLow = true; setRes(PR.move); }
     movSum = movN = 0;
   }
+  /* El final del frenado, menos de 1 mm por cuadro, no se ve pero reiniciaba la imagen fina a cada rato: las sombras parpadeaban
+     al soltar el dedo. Aquí se corta: se bota lo que falta y la cámara queda donde está */
+  const frenaP = new V3(), frenaT = new V3();
+  function frena() {
+    frenaP.copy(camera.position); frenaT.copy(controls.target);
+    controls.enableDamping = false; controls.update(); controls.enableDamping = true;
+    camera.position.copy(frenaP); controls.target.copy(frenaT); controls.update();
+  }
   const ORBIT_STILL_MS = 150, camPrev = new V3(), tgtPrev = new V3();
   let orbitLow = false, stillSince = 0;
   function orbitRes(now) {                                    // devuelve true si hay que redibujar para volver a la resolución completa
@@ -6285,12 +6293,14 @@
         if (k === 1) tween = null;
         busy = true;
       }
-      if (controls.update()) busy = true;                     // true mientras la cámara se sigue deslizando
+      const desliza = controls.update();                      // true mientras la cámara se sigue deslizando
       const floor = (state.boq ? boqY : groundY)(camera.position.x, camera.position.z) + 0.6;   // que la cámara no se meta en el cerro ni en el talud
       if (camera.position.y < floor) camera.position.y = floor;
-      if (orbitRes(now)) busy = true; tuneMove(raw, now);                         // menos resolución mientras la cámara se mueve
+      if (orbitRes(now)) busy = true;
+      if (desliza) { if (stillSince === now || now < wakeUntil) busy = true; else frena(); }
+      tuneMove(raw, now);                         // menos resolución mientras la cámara se mueve
     }
-    if (!busy && !firstFrame) { img.acumular(); return; }     // nada cambió: afina la imagen unos segundos y después no dibuja más
+    if (!busy && !firstFrame) { if (!orbitLow) img.acumular(); return; }     // nada cambió: afina la imagen unos segundos y después no dibuja más
     /* Primer cuadro: deja listos de una vez todos los materiales y las texturas, también los de las capas apagadas, las
        estrellas y la noche (warmUp, en la sección niños). Si no, se preparan la primera vez que se ven y la página se congela
        un momento: pasar a la noche por primera vez tardaba cerca de un segundo (2026-09-22). Mientras, sigue el aviso Armando la casa */

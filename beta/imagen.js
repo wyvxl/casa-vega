@@ -278,7 +278,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     void main(){ vec3 s=textureLod(tA,vUv,0.).rgb*4.;
       for(int i=0;i<4;i++){ s+=textureLod(tA,vUv+(vec2(i&1,i>>1)*2.-1.)*uPx,0.).rgb*2.; }
       o=vec4(textureLod(tB,vUv,0.).rgb+s/12.*.9,1.); }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()) });
-  const mSale = paso(`uniform sampler2D tA, tB; uniform vec2 uPx; uniform float uAcu, uExpo, uBrillo, uNitidez, uFase; ${CURVA} ${IGN} ${DES}
+  const mSale = paso(`uniform sampler2D tA, tB, tC; uniform vec2 uPx; uniform float uAcu, uExpo, uBrillo, uNitidez, uFase, uMez; ${CURVA} ${IGN}
+    vec3 L(sampler2D t, vec2 q){ vec3 c=textureLod(t,q,0.).rgb; if(uMez<1.) c=mix(textureLod(tC,q,0.).rgb,c,uMez); return uAcu>.5 ? c/max(1e-3,1.-max(c.r,max(c.g,c.b))) : c; }
     vec3 T(vec3 c){ return curva(c*uExpo); }
     void main(){
       vec3 h=textureLod(tB,vUv,0.).rgb*uBrillo, c=T(L(tA,vUv)+h);
@@ -290,7 +291,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       vec2 q=vUv-.5; c*=1.-.32*smoothstep(.35,1.05,dot(q,q)*2.2);
       c=mix(12.92*c,1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055,step(.0031308,c));
       o=vec4(c+(ign(gl_FragCoord.xy+uFase*7.)-.5)/255.,1.);
-    }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()), uAcu: u(0), uExpo: G.uExpo, uBrillo: u(.05), uNitidez: u(0), uFase: u(0) });
+    }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()), uAcu: u(0), uExpo: G.uExpo, uBrillo: u(.05), uNitidez: u(0), uFase: u(0), tC: u(null), uMez: u(1) });
 
   /* ---------- lienzos intermedios ---------- */
   const okF = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -298,7 +299,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
   // R11F_G11F_B10F: la mitad de memoria que RGBA16F, que es lo que más pesa en una tarjeta integrada
   const chico = renderer.extensions.has('EXT_color_buffer_float') ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type } : {};
   const hdr = rt(Object.assign({ depthBuffer: true, samples: 4 }, chico));
-  const acu = [rt(), rt()];
+  const acu = [rt(), rt()], base = rt();                      // base: el último cuadro en movimiento
   const pre = rt({ type: THREE.UnsignedByteType, format: THREE.RedFormat, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   pre.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
   const aoA = rt({ type: THREE.UnsignedByteType, format: THREE.RedFormat }), aoB = rt({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
@@ -373,7 +374,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       renderer.autoClear = scene.matrixWorldAutoUpdate = false; renderer.render(scene, camera); renderer.autoClear = scene.matrixWorldAutoUpdate = true;   // las posiciones ya las puso la previa
     } else renderer.render(scene, camera);
   }
-  function sale(fuente, acumulado) {
+  function sale(fuente, acumulado, mezcla = 1) {
+    mSale.uniforms.tC.value = base.texture; mSale.uniforms.uMez.value = mezcla;
     mBaja.uniforms.uAcu.value = mSale.uniforms.uAcu.value = acumulado ? 1 : 0;
     let src = fuente, W = w, H = h;
     if (I.brillo > 0) {
@@ -387,17 +389,20 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       }
     }
     mSale.uniforms.tA.value = fuente; mSale.uniforms.tB.value = src; mSale.uniforms.uBrillo.value = I.brillo; mSale.uniforms.uPx.value.set(1 / w, 1 / h);
-    mSale.uniforms.uNitidez.value = acumulado ? .35 : I.escala < .99 * renderer.getPixelRatio() ? .6 : 0;
+    mSale.uniforms.uNitidez.value = acumulado ? .35 * mezcla : I.escala < .99 * renderer.getPixelRatio() ? .6 : 0;
     correr(mSale, null);
   }
 
   // Un cuadro normal: en el juego y mientras la cámara o la casa se mueven. Bordes con 2 muestras; la vista quieta usa 4
-  I.cuadro = () => { I.muestras(2); G.uDomo.value.w = 0; I.n = 0; escena(0); sale(hdr.texture, false); };
+  I.cuadro = () => {
+    if (I.n) renderer.shadowMap.needsUpdate = true;            // si se cortó el afinado, el sol quedó apenas corrido
+    I.muestras(2); G.uDomo.value.w = 0; I.n = 0; escena(0); sale(hdr.texture, false);
+  };
 
   /* Un cuadro más de la vista quieta. Devuelve false cuando ya no hace falta seguir. Cada uno corre la cámara menos de un
      pixel, el sol dentro de su disco y toma otra dirección del cielo (sucesión R2: cualquier cantidad queda bien repartida) */
   const solP = new Vector3(), ex = new Vector3(), ey = new Vector3(), Y = new Vector3(0, 1, 0);
-  const G1 = .7548776662466927, G2 = .5698402909980532, PREVIO = 3;
+  const G1 = .7548776662466927, G2 = .5698402909980532;
   function muestra(n) {
     const a = (.5 + n * G1) % 1, b = (.5 + n * G2) % 1, sun = I.sol;
     camera.setViewOffset(w, h, a - .5, b - .5, w, h);
@@ -412,17 +417,19 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     domo.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
     escena((n * .618) % 1);
     sun.position.copy(solP); sun.updateMatrixWorld(); camera.clearViewOffset(); d.w = 0;
-    mSuma.uniforms.tN.value = hdr.texture; mSuma.uniforms.tV.value = acu[0].texture; mSuma.uniforms.uK.value = 1 / (n + 1 + PREVIO);
+    mSuma.uniforms.tN.value = hdr.texture; mSuma.uniforms.tV.value = acu[0].texture; mSuma.uniforms.uK.value = 1 / (n + 1);
     correr(mSuma, acu[1]); acu.reverse();
   }
-  const lienzos = () => acu.forEach(r => { if (r.width !== w || r.height !== h) r.setSize(w, h); });
+  const lienzos = () => [...acu, base].forEach(r => { if (r.width !== w || r.height !== h) r.setSize(w, h); });
   I.acumular = () => {
     if (I.n >= I.total) return false;
-    if (!I.n) {                                                // arranca del último cuadro en movimiento, así no se nota el cambio
-      lienzos(); mSuma.uniforms.tN.value = hdr.texture; mSuma.uniforms.tV.value = null; mSuma.uniforms.uK.value = 1; correr(mSuma, acu[1]); acu.reverse();
+    if (!I.n) {                                                // guarda el último cuadro en movimiento: de ahí se pasa poco a poco a la suma
+      lienzos(); mSuma.uniforms.tN.value = hdr.texture; mSuma.uniforms.tV.value = null; mSuma.uniforms.uK.value = 1; correr(mSuma, base);
       I.muestras(4);                                           // después de copiarlo: cambiar las muestras borra hdr
     }
-    muestra(I.n++); sale(acu[0].texture, true);
+    muestra(I.n++);
+    // Las primeras muestras solas dan sombras a saltos: se espera a tener 6 y la suma entra de a poco hasta la 36
+    const k = I.n >= I.total ? 1 : Math.min(1, Math.max(0, (I.n - 6) / 30)); sale(acu[0].texture, true, k * k * (3 - 2 * k));
     if (I.n >= I.total) renderer.shadowMap.needsUpdate = true;   // que el próximo cuadro normal traiga el sol en su lugar
     return true;
   };
