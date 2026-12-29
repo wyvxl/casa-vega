@@ -155,7 +155,7 @@ window.crearCielo = function (THREE, renderer, G) {
   C.entorno = () => {
     if (!sucio && rt) return rt.texture;
     sucio = false; const sm = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
-    U.uDisco.value = 0; const nuevo = pm.fromScene(envScene, 0, .1, 10, { size: 128 }); U.uDisco.value = 1;
+    U.uDisco.value = 0; const nuevo = pm.fromScene(envScene, 0, .1, 10, { size: 256 }); U.uDisco.value = 1;
     renderer.shadowMap.needsUpdate = sm; if (rt) rt.dispose(); rt = nuevo; return rt.texture;
   };
   return C;

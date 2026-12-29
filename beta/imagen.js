@@ -7,6 +7,7 @@
      lámpara llega a cada punto de la casa sale de un volumen calculado de antemano (luz-datos.js, ver herramientas/luz): por eso
      la luz entra por las ventanas y no atraviesa las paredes.
    - Oclusión ambiental: oscurece rincones y contactos. Se calcula a media resolución y solo toca la luz del cielo, no el sol.
+   - Rayos de sol: con el sol bajo y a la vista, la luz pasa por los huecos del techo y de los árboles.
    - Vista quieta: en vez de dejar de dibujar de una vez, suma unos 60 cuadros con el sol, el cielo y la cámara apenas corridos.
      El promedio da sombras suaves de verdad y bordes limpios. Después no dibuja más, así que no gasta batería.
 
@@ -32,11 +33,16 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
   THREE.Material.prototype.onBeforeCompile = function (sh) { if (!this.isShaderMaterial) Object.assign(sh.uniforms, G); };
 
   /* ---------- curva de la película ----------
-     Ajuste de ACES de Narkowicz. Tiene inversa exacta: con ella las líneas de información (lindero, medidas) salen del color
-     que dice el código, sin importar la exposición */
+     ACES Filmic completo (el mismo de THREE.ACESFilmicToneMapping, ajuste de Stephen Hill), con sus dos matrices: los colores muy
+     fuertes se van aclarando como en una película en vez de quedar planos. Se aplica una sola vez, al final. Tiene inversa: con
+     ella las líneas de información (lindero, medidas) salen del color que dice el código, sin importar la exposición */
+  const mat3G = m => { const e = m.elements; return `mat3(${Array.from(e, v => v.toFixed(7)).join(',')})`; };
+  const ACES_A = new THREE.Matrix3().set(.59719, .35458, .04823, .07600, .90834, .01566, .02840, .13383, .83777);
+  const ACES_B = new THREE.Matrix3().set(1.60475, -.53108, -.07367, -.10208, 1.10813, -.00605, -.00327, -.07276, 1.07602);
   const CURVA = `
-    vec3 curva(vec3 x){ x*=.62; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-    vec3 curvaInv(vec3 y){ y=min(y,vec3(.98)); vec3 a=2.43*y-2.51, b=.59*y-.03, c=.14*y; return (-b-sqrt(max(b*b-4.*a*c,0.)))/(2.*a)/.62; }`;
+    vec3 curva(vec3 x){ x=${mat3G(ACES_A)}*(x*CURVA_K); x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081); return clamp(${mat3G(ACES_B)}*x,0.,1.); }
+    vec3 curvaInv(vec3 y){ y=clamp(${mat3G(ACES_B.clone().invert())}*min(y,vec3(.98)),0.,.985); vec3 a=.983729*y-1., b=.4329510*y-.0245786, c=.238081*y+.000090537;
+      return max(${mat3G(ACES_A.clone().invert())}*((-b-sqrt(max(b*b-4.*a*c,0.)))/(2.*a)),0.)/CURVA_K; }`.replaceAll('CURVA_K', '1.3');
 
   /* ---------- cambios a los materiales ---------- */
   const DECL = `
@@ -147,7 +153,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       #endif
       irradiance += rebote*mix(1.,ao,.8);
       #ifdef USE_CLEARCOAT
-        clearcoatRadiance *= kEsp;
+        // Adentro, el barniz refleja el cuarto (su luz promedio), no el cielo que hay encima del techo
+        clearcoatRadiance = mix(clearcoatRadiance*kEsp, irradiance*.16 + dot(clearcoatRadiance,vec3(.3,.55,.15))*kEsp*.12, k);
       #endif
     }`;
 
@@ -278,11 +285,26 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     void main(){ vec3 s=textureLod(tA,vUv,0.).rgb*4.;
       for(int i=0;i<4;i++){ s+=textureLod(tA,vUv+(vec2(i&1,i>>1)*2.-1.)*uPx,0.).rgb*2.; }
       o=vec4(textureLod(tB,vUv,0.).rgb+s/12.*.9,1.); }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()) });
-  const mSale = paso(`uniform sampler2D tA, tB, tC; uniform vec2 uPx; uniform float uAcu, uExpo, uBrillo, uNitidez, uFase, uMez; ${CURVA} ${IGN}
+  /* Rayos de sol: desde cada punto se camina hacia el sol sobre la imagen y se suma la luz del cielo que se ve en el camino; el
+     techo y los árboles la tapan, y de ahí salen los rayos. Son dos pasadas de 10 pasos (la segunda, con pasos 10 veces más
+     largos, sobre la primera): dan 100 muestras por el precio de 20. A un cuarto de la resolución. La máscara es la profundidad
+     (cielo = 1); las hojas no están ahí, pero son oscuras contra el cielo y no pasan el umbral */
+  const mRayo = paso(`uniform sampler2D tA, tD; uniform vec2 uSolP; uniform vec3 uTinte; uniform float uPasoR, uIni, uExpo, uAsp;
+    void main(){
+      vec2 d=(uSolP-vUv)*uPasoR; vec3 s=vec3(0.);
+      for(int i=0;i<10;i++){ vec2 q=vUv+d*float(i); if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.)))) break;
+        vec3 c=textureLod(tA,q,0.).rgb;
+        if(uIni>.5){ vec2 r=(q-uSolP)*vec2(uAsp,1.); float l=dot(c,vec3(.3,.55,.15))*uExpo; c=uTinte*(min(l,3.)*step(.99999,textureLod(tD,q,0.).r)*exp(-dot(r,r)*3.5)); }
+        s+=c; }
+      s*=.1;
+      if(uIni<.5){ vec2 r=(vUv-uSolP)*vec2(uAsp,1.); s*=exp(-length(r)*1.1)*mix(.3,1.,step(.99999,textureLod(tD,vUv,0.).r)); }   // sobre lo sólido, menos: no lava la madera ni la pared
+      o=vec4(s,1.); }`, { tA: u(null), tD: u(null), uSolP: u(new Vector2()), uTinte: u(new Vector3(1, 1, 1)), uPasoR: u(.01), uIni: u(1), uExpo: G.uExpo, uAsp: u(1) });
+  const mSale = paso(`uniform sampler2D tR; uniform float uRayos; uniform sampler2D tA, tB, tC; uniform vec2 uPx; uniform float uAcu, uExpo, uBrillo, uNitidez, uFase, uMez; ${CURVA} ${IGN}
     vec3 L(sampler2D t, vec2 q){ vec3 c=textureLod(t,q,0.).rgb; if(uMez<1.) c=mix(textureLod(tC,q,0.).rgb,c,uMez); return uAcu>.5 ? c/max(1e-3,1.-max(c.r,max(c.g,c.b))) : c; }
     vec3 T(vec3 c){ return curva(c*uExpo); }
     void main(){
-      vec3 h=textureLod(tB,vUv,0.).rgb*uBrillo, c=T(L(tA,vUv)+h);
+      vec3 h=textureLod(tB,vUv,0.).rgb*uBrillo; if(uRayos>0.) h+=textureLod(tR,vUv,0.).rgb*uRayos/uExpo;
+      vec3 c=T(L(tA,vUv)+h);
       if(uNitidez>0.){                                     // devuelve la nitidez que se pierde al agrandar la imagen o al promediar
         vec3 a=T(L(tA,vUv+vec2(uPx.x,0.))+h), b=T(L(tA,vUv-vec2(uPx.x,0.))+h), d=T(L(tA,vUv+vec2(0.,uPx.y))+h), e=T(L(tA,vUv-vec2(0.,uPx.y))+h);
         vec3 lo=min(c,min(min(a,b),min(d,e))), hi=max(c,max(max(a,b),max(d,e)));
@@ -291,7 +313,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       vec2 q=vUv-.5; c*=1.-.32*smoothstep(.35,1.05,dot(q,q)*2.2);
       c=mix(12.92*c,1.055*pow(max(c,vec3(1e-6)),vec3(1./2.4))-.055,step(.0031308,c));
       o=vec4(c+(ign(gl_FragCoord.xy+uFase*7.)-.5)/255.,1.);
-    }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()), uAcu: u(0), uExpo: G.uExpo, uBrillo: u(.05), uNitidez: u(0), uFase: u(0), tC: u(null), uMez: u(1) });
+    }`, { tA: u(null), tB: u(null), uPx: u(new Vector2()), uAcu: u(0), uExpo: G.uExpo, uBrillo: u(.05), uNitidez: u(0), uFase: u(0), tC: u(null), uMez: u(1), tR: u(null), uRayos: u(0) });
 
   /* ---------- lienzos intermedios ---------- */
   const okF = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -304,6 +326,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
   pre.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
   const aoA = rt({ type: THREE.UnsignedByteType, format: THREE.RedFormat }), aoB = rt({ type: THREE.UnsignedByteType, format: THREE.RedFormat });
   const niveles = Array.from({ length: 5 }, () => rt(chico)), sube = Array.from({ length: 4 }, () => rt(chico));
+  const rayo = [rt(chico), rt(chico)];
   const blanco = G.uAO.value;
 
   /* ---------- luz del domo: el cielo, una dirección por cuadro, con su sombra ---------- */
@@ -313,7 +336,8 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
   domo.position.set(0, 50, 0);
 
   const I = {
-    G, marca, domo, hdr, ao: true, previa: true, sol: null, brillo: .05, escala: renderer.getPixelRatio(), total: 64, n: 0, ancho: 4, alto: 4,
+    G, marca, domo, hdr, ao: true, previa: true, sol: null, brillo: .05, rayos: 0,          // rayos: cuánto (la página lo pone según la hora)
+    escala: renderer.getPixelRatio(), total: 64, n: 0, ancho: 4, alto: 4,
     antes: () => {}                                            // la página la cambia: pone los uniformes que dependen de la escena
   };
   let w = 0, h = 0;
@@ -324,6 +348,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
     w = a; h = b; hdr.setSize(w, h); I.n = 0;
     const w2 = Math.ceil(w / 2), h2 = Math.ceil(h / 2); pre.setSize(w2, h2); aoA.setSize(w2, h2); aoB.setSize(w2, h2);
     let x = w, y = h; niveles.forEach((r, i) => { x = Math.max(1, x >> (i ? 1 : 2)); y = Math.max(1, y >> (i ? 1 : 2)); r.setSize(x, y); if (i < 4) sube[i].setSize(x, y); });
+    rayo.forEach(r => r.setSize(Math.ceil(w / 4), Math.ceil(h / 4)));
     G.uPx.value.set(1 / w, 1 / h);
   };
   I.muestras = n => { if (hdr.samples !== n) { hdr.samples = n; hdr.dispose(); } };
@@ -374,6 +399,21 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
       renderer.autoClear = scene.matrixWorldAutoUpdate = false; renderer.render(scene, camera); renderer.autoClear = scene.matrixWorldAutoUpdate = true;   // las posiciones ya las puso la previa
     } else renderer.render(scene, camera);
   }
+  // Dónde cae el sol en la pantalla. Se apaga poco a poco al salirse del cuadro y no existe si queda detrás de la cámara
+  const sP = new Vector3(), sV = new Vector3();
+  function rayosDeSol() {
+    const S = mSale.uniforms; S.uRayos.value = 0;
+    if (!(I.rayos > 0) || !I.ao || !(I.brillo > 0) || !I.sol) return;
+    sV.copy(I.sol.position).transformDirection(camera.matrixWorldInverse); if (sV.z > -.05) return;
+    sP.copy(sV).multiplyScalar(100).applyMatrix4(camera.projectionMatrix);
+    const borde = Math.max(Math.abs(sP.x), Math.abs(sP.y)), k = Math.min(1, Math.max(0, (1.5 - borde) / .5)) * Math.min(1, (-sV.z - .05) * 4); if (k <= 0) return;
+    const R = mRayo.uniforms, c = I.sol.color, m = Math.max(c.r, c.g, c.b, 1e-4);
+    R.uSolP.value.set(sP.x * .5 + .5, sP.y * .5 + .5); R.uAsp.value = w / h; R.tD.value = pre.depthTexture;
+    R.uTinte.value.set(.25 + .75 * c.r / m, .25 + .75 * c.g / m, .25 + .75 * c.b / m);
+    R.tA.value = niveles[0].texture; R.uIni.value = 1; R.uPasoR.value = .0085; correr(mRayo, rayo[0]);
+    R.tA.value = rayo[0].texture; R.uIni.value = 0; R.uPasoR.value = .085; correr(mRayo, rayo[1]);
+    S.tR.value = rayo[1].texture; S.uRayos.value = I.rayos * k * k * (3 - 2 * k);
+  }
   function sale(fuente, acumulado, mezcla = 1) {
     mSale.uniforms.tC.value = base.texture; mSale.uniforms.uMez.value = mezcla;
     mBaja.uniforms.uAcu.value = mSale.uniforms.uAcu.value = acumulado ? 1 : 0;
@@ -388,6 +428,7 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
         correr(mSube, sube[i]); src = sube[i].texture; W = sube[i].width; H = sube[i].height;
       }
     }
+    rayosDeSol();
     mSale.uniforms.tA.value = fuente; mSale.uniforms.tB.value = src; mSale.uniforms.uBrillo.value = I.brillo; mSale.uniforms.uPx.value.set(1 / w, 1 / h);
     mSale.uniforms.uNitidez.value = acumulado ? .35 * mezcla : I.escala < .99 * renderer.getPixelRatio() ? .6 : 0;
     correr(mSale, null);

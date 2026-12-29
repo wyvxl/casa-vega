@@ -589,7 +589,7 @@
   controls.maxDistance = 80;
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
   controls.screenSpacePanning = true;
-  const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = Math.min(matchMedia('(pointer: coarse)').matches ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
   const img = crearImagen(THREE, renderer, scene, camera), cielo = crearCielo(THREE, renderer, img.G);
 
   /* ---------- utilidades ---------- */
@@ -714,7 +714,11 @@
   const T_wood = tex(64, 64, (g, w, h, r) => { g.fillStyle = '#eee'; g.fillRect(0, 0, w, h); speckle(g, w, h, r, 120, ['rgba(0,0,0,.05)'], [1, 3]); }, 14);
 
   /* ---------- materiales ---------- */
-  const std = o => new THREE.MeshStandardMaterial(o);
+  /* Todo es MeshPhysicalMaterial. Lo que cambia es el acabado de cada cosa: barniz en la madera, esmalte en la cerámica, sobre
+     pulido, laca en los gabinetes, acero en la refri, pelusa en las telas (sheen) y repello mate de verdad (diffuseRoughness) */
+  const std = o => new THREE.MeshPhysicalMaterial(o);
+  const BARNIZ = { clearcoat: .45, clearcoatRoughness: .3 }, LACA = { clearcoat: .35, clearcoatRoughness: .22, roughness: .5 };
+  const TELA = c => ({ sheen: .6, sheenRoughness: .55, sheenColor: new THREE.Color(c).lerp(new THREE.Color(0xffffff), .45) });
   const M = {
     ext: std({ color: 0xF1EFE9, map: T_plaster, roughness: .92 }),
     int: std({ color: 0xF5F3EF, map: T_plaster, roughness: .95 }),
@@ -727,8 +731,8 @@
     glass: std({ color: 0x2b3a42, roughness: .05, metalness: .25, transparent: true, opacity: .42, emissive: 0xffc37d, emissiveIntensity: 0 }),
     frosted: std({ color: 0xdfe6e8, roughness: .3, transparent: true, opacity: .82, emissive: 0xffd9a3, emissiveIntensity: 0 }),
     clearGlass: std({ color: 0xcfe3ea, roughness: .05, transparent: true, opacity: .25 }),
-    door: std({ map: T_door, roughness: .6 }),
-    cedar: std({ color: 0xA8743F, map: T_wood, roughness: .65 }),
+    door: std({ map: T_door, roughness: .6, ...BARNIZ }),
+    cedar: std({ color: 0xA8743F, map: T_wood, roughness: .65, ...BARNIZ }),
     brass: std({ color: 0xC9A45C, roughness: .3, metalness: .6 }),
     stone: std({ map: T_stone, roughness: .95 }),
     roof: std({ map: T_roof, roughness: .5, metalness: .1, side: THREE.DoubleSide }),
@@ -933,7 +937,7 @@
     const [x0, x1, y0, y1] = r.rect, w = x1 - x0, d = y1 - y0, tile = r.tile || 1;
     const geo = new THREE.PlaneGeometry(w, d); geo.rotateX(-Math.PI / 2);
     scaleUV(geo, w / (2 * tile), d / (2 * tile));
-    const mat = r.concrete ? std({ color: r.tint, map: T_concrete, roughness: .95 }) : std({ color: r.tint, map: T_tile, roughness: .5 });
+    const mat = r.concrete ? std({ color: r.tint, map: T_concrete, roughness: .95 }) : std({ color: r.tint, map: T_tile, roughness: .5, clearcoat: .6, clearcoatRoughness: .14 });
     const m = new THREE.Mesh(geo, mat);
     m.position.set(X((x0 + x1) / 2), r.concrete ? FL - 0.03 : FL, Z((y0 + y1) / 2));
     m.receiveShadow = true; m.userData.room = r.id; house.add(m); floorMeshes[r.id] = m;
@@ -2540,9 +2544,13 @@
   // Muebles: veta de madera en los dos tonos de madera (cada 1 m, como los marcos) y relieve de tela en sillones, cojines,
   // ropa de cama y alfombra. Las plantas de adentro llevan las mismas hojitas que los árboles
   charTextures();
-  [COL.woodD, COL.woodL].forEach(c => { const m = matCache[c]; if (m) { m.map = T_wood; m.roughness = .6; } });
+  [COL.woodD, COL.woodL].forEach(c => { const m = matCache[c]; if (m) { m.map = T_wood; m.setValues({ roughness: .6, ...BARNIZ }); } });
+  [[COL.cab, LACA], [COL.white, { clearcoat: .5, clearcoatRoughness: .1, roughness: .4 }], [COL.top, { clearcoat: .8, clearcoatRoughness: .08, roughness: .45 }],
+   [COL.steel, { metalness: .75, roughness: .36 }], [COL.sink, { metalness: .8, roughness: .3 }]].forEach(([c, o]) => { if (matCache[c]) matCache[c].setValues(o); });
+  curtainM.setValues(TELA(0xEDE3D2));
+  [M.ext, M.int, M.col, M.concrete].forEach(m => { m.diffuseRoughness = .6; });
   [COL.linen, COL.sage, COL.clay, COL.pillow, COL.sofa, COL.sofaL, COL.but, COL.butL, COL.rug].forEach(c => {
-    const m = matCache[c]; if (m) { m.normalMap = FABRIC_N; m.normalScale.set(.5, .5); m.roughness = .9; }
+    const m = matCache[c]; if (m) { m.normalMap = FABRIC_N; m.normalScale.set(.5, .5); m.setValues({ roughness: .9, ...TELA(c) }); }
   });
   {
     const sc = new V3(), wp = new V3(), done = new Set();
@@ -2572,7 +2580,8 @@
       uv.needsUpdate = true; g.userData.worldUV = true;
     });
     const loader = new THREE.ImageLoader();
-    const swap = (t, file) => loader.load('../tex/' + file + '.jpg', foto => {
+    const TEX = matchMedia('(pointer: coarse)').matches ? '../tex/' : 'tex/';   // en la computadora, a 1024 (beta/tex); en el teléfono, las de 512, que pesan la cuarta parte
+    const swap = (t, file) => loader.load(TEX + file + '.jpg', foto => {
       try { t.dispose(); t.image = foto; t.needsUpdate = true; renderer.initTexture(t); wake(); }
       catch (err) { /* sin servidor local algunas políticas bloquean texturas en file://; queda el canvas */ }
     }, undefined, () => {});
@@ -6262,6 +6271,8 @@
     const abre = Math.pow(0.5 / Math.min(0.5, Math.max(aqui, 0.03)), 0.8);
     const meta = expoHora * (1 + (abre - 1) * (1 - noche)), ya = img.G.uExpo.value;
     G.uExpo.value = fr.on && expoVista ? ya + (meta - ya) * 0.06 : meta; expoVista = true;   // en el juego, poco a poco
+    // Rayos de sol: fuertes con el sol bajo, apenas al mediodía; nada de noche ni con lluvia
+    img.rayos = 0.36 * (1 - noche) * (1 - rainK) * (0.2 + 0.8 * smooth(0.75, 0.2, dirSol.y));
     scene.environment = cielo.entorno(); scene.environmentIntensity = 1.9;   // algo más que lo real: el cielo también rebota en todo lo que no está modelado
   };
   let expoVista = false;
