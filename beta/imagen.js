@@ -492,6 +492,10 @@ window.crearImagen = function (THREE, renderer, scene, camera) {
         return a < 0 || b < 0 || c < 0 || a >= nx || b >= ny || c >= nz ? .5 : .5 * (2 * (by[a + nx * (c + nz * b)] / 255) ** 2) ** .6; } };
     } catch (err) { return null; }
   };
-  I.compilar = () => { renderer.setRenderTarget(hdr); renderer.compile(scene, camera); renderer.setRenderTarget(null); };
+  // Lo mismo sin congelar: el navegador compila aparte y avisa cuando está
+  I.compilarLuego = () => { renderer.setRenderTarget(hdr); const p = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); return p; };
+  // I.compilar(true): solo lo que se ve, todo pedido de una vez para que la tarjeta lo compile en paralelo
+  const visibles = { traverse: f => scene.traverseVisible(f), traverseVisible() { } };
+  I.compilar = soloVisible => { renderer.setRenderTarget(hdr); renderer.compile(soloVisible ? visibles : scene, camera, scene); renderer.setRenderTarget(null); };
   return I;
 };

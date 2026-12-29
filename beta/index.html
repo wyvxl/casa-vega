@@ -475,13 +475,13 @@
         <summary><span class="sec-h">Mover casa</span><span class="sum-note">dentro del lote</span><i class="chev"></i></summary>
         <div class="move">
           <div class="move-row"><label for="mv-front">Hacia el fondo</label><output id="mv-front-out" for="mv-front">0.00 m</output></div>
-          <input type="range" id="mv-front" min="-4" max="14" step="0.05" value="0">
+          <input type="range" id="mv-front" min="-0.1" max="14" step="0.05" value="0">
           <div class="move-row"><label for="mv-side">Hacia la izquierda</label><output id="mv-side-out" for="mv-side">0.00 m</output></div>
           <input type="range" id="mv-side" min="0" max="5" step="0.05" value="0">
           <div class="move-row"><label for="mv-turn">Girar</label><output id="mv-turn-out" for="mv-turn">0.0&deg;</output></div>
           <input type="range" id="mv-turn" min="-45" max="45" step="0.5" value="0">
           <button type="button" class="btn" id="mv-reset">Volver al sitio original</button>
-          <p class="note">La casa se topa en las l&iacute;neas del lote, el corte del fondo y el muro del boquete. Gira sobre su centro, as&iacute; que pegada al vecino de la derecha casi no da vuelta: c&oacute;rrala primero hacia la izquierda.</p>
+          <p class="note">La casa se topa en las l&iacute;neas del lote, el corte del fondo y, adelante, el espacio de la cochera (5.00 m de fondo m&aacute;s las gradas). Gira sobre su centro, as&iacute; que pegada al vecino de la derecha casi no da vuelta: c&oacute;rrala primero hacia la izquierda.</p>
         </div>
       </details>
     </div>
@@ -922,13 +922,13 @@
     { id: 'sala', name: 'Sala · comedor · cocina', dims: '2.88 × 6.00 m', area: 17.3, rect: [3.0, W, 0, 6.0], tile: 0.45, tint: 0xE3DDD3, label: [4.1, 1.4],
       desc: 'Un solo espacio abierto: cocina en L al fondo y sala frente a la puerta principal, separadas a media sala por una barra desayunadora con tres bancos altos. Tiene salida trasera.' },
     { id: 'd1', name: 'Dormitorio 1', dims: '3.00 × 2.50 m', area: 7.5, rect: [0, 3.0, 0, 2.5], tile: 0.45, tint: 0xD6CAB9,
-      desc: 'Al fondo de la casa. Ventana de 1.38 × 1.00 m con antepecho de 1.00 m y puerta al pasillo.' },
+      desc: 'El de la niña, al fondo de la casa: cama individual de 1.00 × 1.90 m y armario de 1.45 m con barra a su altura. Ventana de 1.38 × 1.00 m con antepecho de 1.00 m y puerta al pasillo.' },
     { id: 'bano', name: 'Baño', dims: '1.97 × 1.50 m', area: 3.0, rect: [0, BX, 2.5, 4.0], tile: 0.2, tint: 0xE4E8E8,
       desc: 'Al centro, entre los dos dormitorios. Ventana alta de 0.50 m (antepecho de 1.50 m) para ventilar con privacidad.' },
     { id: 'pasillo', name: 'Pasillo', dims: '1.03 × 1.50 m', area: 1.5, rect: [BX, 3.0, 2.5, 4.0], tile: 0.45, tint: 0xE3DDD3,
       desc: 'Reparte a los dos dormitorios y al baño desde la sala.' },
     { id: 'd2', name: 'Dormitorio 2', dims: '3.00 × 3.00 m', area: 9.0, rect: [0, 3.0, 4.0, D], tile: 0.45, tint: 0xD6CAB9,
-      desc: 'El cuarto más grande, al frente. Ventana de 1.38 × 1.30 m hacia la calle, con banquina y enchape de piedra por fuera.' },
+      desc: 'El principal, al frente: cama matrimonial de 1.38 × 1.90 m y armario de 1.35 m con doble barra y espejo. Ventana de 1.38 × 1.30 m hacia la calle, con banquina y enchape de piedra por fuera.' },
     { id: 'corredor', name: 'Corredor', dims: '2.88 × 1.00 m', area: 2.9, rect: [3.0, W, 6.0, D], concrete: true, tint: 0xB7B2AA,
       desc: 'Entrada techada frente a la puerta principal, cubierta por el alero.' },
   ];
@@ -1079,21 +1079,21 @@
     if (alongX) legs(p[0], p[1], mid - 0.33, mid + 0.33, 0.1, COL.woodD, 0.05);
     else legs(mid - 0.33, mid + 0.33, p[0], p[1], 0.1, COL.woodD, 0.05);
   }
-  // Cama matrimonial de 1.38 × 1.90 m. head: pared de la cabecera ('-x' | '+x' | '-y' | '+y'); at: coordenada de esa pared; mid: centro a lo ancho
-  function bed(head, at, mid, blanket) {
-    const dir = head[0] === '-' ? 1 : -1, alongX = head[1] === 'x';
+  // Cama con colchón de w × 1.90 m: matrimonial de 1.38 o individual de 1.00. head: pared de la cabecera ('-x' | '+x' | '-y' | '+y'); at: coordenada de esa pared; mid: centro a lo ancho
+  function bed(head, at, mid, blanket, w = 1.38) {
+    const h = w / 2, dir = head[0] === '-' ? 1 : -1, alongX = head[1] === 'x';
     const B = (u0, u1, v0, v1, z0, z1, c, soft) => {
       const p = [at + dir * u0, at + dir * u1].sort((a, b) => a - b);
       const fn = soft ? fsoft : fbox;
       return alongX ? fn(p[0], p[1], mid + v0, mid + v1, z0, z1, c, soft) : fn(mid + v0, mid + v1, p[0], p[1], z0, z1, c, soft);
     };
-    B(0, 0.06, -0.76, 0.76, 0, 1.05, COL.woodD);                 // cabecera
-    B(0.06, 2.0, -0.71, 0.71, 0.08, 0.3, COL.woodD);             // base
-    [[0.06, 0.12], [1.94, 2.0]].forEach(([u0, u1]) => [[-0.71, -0.65], [0.65, 0.71]].forEach(([v0, v1]) => B(u0, u1, v0, v1, 0, 0.08, COL.woodD)));
-    B(0.08, 1.98, -0.69, 0.69, 0.3, 0.5, COL.linen, 0.03);       // colchón
-    B(0.72, 2.01, -0.72, 0.72, 0.44, 0.53, blanket, 0.025);      // cobija
-    B(0.13, 0.47, -0.6, -0.05, 0.5, 0.62, COL.pillow, 0.04);
-    B(0.13, 0.47, 0.05, 0.6, 0.5, 0.62, COL.pillow, 0.04);
+    B(0, 0.06, -h - 0.07, h + 0.07, 0, 1.05, COL.woodD);                 // cabecera
+    B(0.06, 2.0, -h - 0.02, h + 0.02, 0.08, 0.3, COL.woodD);             // base
+    [[0.06, 0.12], [1.94, 2.0]].forEach(([u0, u1]) => [[-h - 0.02, -h + 0.04], [h - 0.04, h + 0.02]].forEach(([v0, v1]) => B(u0, u1, v0, v1, 0, 0.08, COL.woodD)));
+    B(0.08, 1.98, -h, h, 0.3, 0.5, COL.linen, 0.03);       // colchón
+    B(0.72, 2.01, -h - 0.03, h + 0.03, 0.44, 0.53, blanket, 0.025);      // cobija
+    // Almohadas de 0.65 × 0.45: dos en la matrimonial, una en la individual
+    (w > 1.2 ? [-0.34, 0.34] : [0]).forEach(c => B(0.11, 0.56, c - 0.325, c + 0.325, 0.5, 0.62, COL.pillow, 0.04));
   }
   function lamp(cx, cy, z) { fcyl(cx, cy, 0.05, z, z + 0.28, COL.woodD, 0.03); fcyl(cx, cy, 0.12, z + 0.28, z + 0.46, COL.linen, 0.08); }
   function plant(cx, cy, z0 = 0, s = 1) {
@@ -1103,45 +1103,172 @@
     m.position.set(X(cx), FL + z0 + 0.36 * s, Z(cy)); m.castShadow = m.receiveShadow = true; fp.add(m);
   }
 
-  // Medidas de referencia: cama 1.38 × 1.90, mesa de noche 0.42, ropero 1.20 × 0.58 × 2.00, mueble de cocina 0.60 × 0.90,
+  // Piezas chicas que no deben chocar una por una con el niño: solo choca el bulto entero, bulto = [x0, x1, y0, y1]
+  function sinChoque(fn, bulto) { const n = OBST.length; fn(); OBST.length = n; if (bulto) OBST.push([...bulto, 'furn', true]); }
+
+  // Toda la ropa usa un solo material y lleva su color en los vértices: así se dibuja junta
+  const ropaM = std({ color: 0xffffff, roughness: .9, vertexColors: true });
+  function tinte(m, c) {
+    const k = new THREE.Color(c), n = m.geometry.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = k.r; a[i * 3 + 1] = k.g; a[i * 3 + 2] = k.b; }
+    m.geometry.setAttribute('color', new THREE.BufferAttribute(a, 3)); return m;
+  }
+  // Frente con arco de medio punto, a lo ancho de w, colgando del punto z hacia abajo
+  function arcoG(w) {
+    const R = w / 2 - 0.015, h = new THREE.Shape(); h.moveTo(-w / 2, 0); h.lineTo(-w / 2, -R - 0.02); h.lineTo(-R, -R - 0.02);
+    h.absarc(0, -R - 0.02, R, Math.PI, 0, true); h.lineTo(w / 2, -R - 0.02); h.lineTo(w / 2, 0); h.closePath();
+    const g = new THREE.ExtrudeGeometry(h, { depth: 0.05, bevelEnabled: false, curveSegments: 24 }); g.translate(0, 0, -0.025); return g;
+  }
+  /* Armarios de obra liviana (pedido de la dueña, 2026-12-29): lámina de fibrocemento sobre perfil metálico, de piso a cielo, que se ven
+     como parte de la pared y llevan su misma pintura (M.int). Divisiones y repisas de 6 cm, 0.58 de fondo, un nicho con arco, barras
+     negras, gavetas de roble con uñero, maletero arriba y luz LED cálida empotrada bajo cada repisa.
+     L: [x, y] del plano para (u: a lo ancho, v: desde el fondo hacia el frente) */
+  const ledM = std({ color: 0xFFF1DC, emissive: 0xFFD9A0, emissiveIntensity: .8 });
+  const fondoM = std({ color: 0xE9E1D4, roughness: .85, emissive: 0xFFC27A, emissiveIntensity: .22, emissiveMap: tex(4, 64, (g, w, h) => {
+    const k = g.createLinearGradient(0, 0, 0, h); k.addColorStop(0, '#fff'); k.addColorStop(.35, '#555'); k.addColorStop(1, '#0a0a0a'); g.fillStyle = k; g.fillRect(0, 0, w, h); }) });
+  const ROPA = [0xF1ECE2, 0x7F9A86, 0xD9A79A, 0x3E4C5E, 0xC9B79C, 0x8A5A44, 0xE3C9C4, 0x5B6E7D], CREMA = 0xEFE8DC, NOGAL = 0x86664A, FELTRO = 0x1D1C1B, MIMBRE = 0xBE9C6E;
+  /* Panel alistonado (el que parece pared falsa): listones de nogal de 22 mm cada 34 sobre fieltro negro, 32 mm en total. P0 y P1, dos
+     esquinas en planta; corre a lo largo de x o de y, y cara dice hacia dónde mira (+1 o −1 en el otro eje) */
+  function listones(x0, x1, y0, y1, z0, z1, cara) {
+    const alX = x1 - x0 > y1 - y0, a = alX ? x0 : y0, L = alX ? x1 - x0 : y1 - y0, n = Math.floor((L + 0.012) / 0.034), paso = (L + 0.012) / n;
+    const base = alX ? (cara > 0 ? y0 : y1) : (cara > 0 ? x0 : x1), q = (p0, p1, f0, f1, c) => { const f = [base + cara * f0, base + cara * f1].sort((m, k) => m - k); return alX ? fbox(p0, p1, f[0], f[1], z0, z1, c) : fbox(f[0], f[1], p0, p1, z0, z1, c); };
+    q(a, a + L, 0, 0.012, FELTRO);
+    for (let i = 0; i < n; i++) q(a + i * paso, a + i * paso + 0.022, 0.012, 0.032, NOGAL);
+  }
+  function armario(L, ancho, alto, modulos) {
+    if (window.SIN_ARMARIOS) return;                                                      // para herramientas/luz/extraer.js
+    const F = 0.58, G = 0.06, Z0 = 0.12, girado = Math.abs(L(1, 0)[1] - L(0, 0)[1]) > 0.5;
+    const B = (u0, u1, v0, v1, z0, z1, c, soft) => {
+      const a = L(u0, v0), d = L(u1, v1), q = [Math.min(a[0], d[0]), Math.max(a[0], d[0]), Math.min(a[1], d[1]), Math.max(a[1], d[1])];
+      return soft ? fsoft(...q, z0, z1, c, soft) : fbox(...q, z0, z1, c);
+    };
+    // Prenda en su gancho: la silueta de frente (0.42 de ancho con hombros caídos) queda a lo fondo del armario
+    const prenda = (u, z, largo, ancho, c) => {
+      const s = new THREE.Shape(), a = ancho / 2;
+      s.moveTo(-0.05, 0); s.lineTo(0.05, 0); s.lineTo(a, -0.07); s.lineTo(a * 0.93, -largo); s.lineTo(-a * 0.93, -largo); s.lineTo(-a, -0.07); s.closePath();
+      const g = new THREE.ExtrudeGeometry(s, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 2 }); g.translate(0, 0, -0.009);
+      const m = tinte(new THREE.Mesh(g, ropaM), c), [x, y] = L(u, F / 2);
+      m.rotation.y = girado ? 0 : Math.PI / 2; m.position.set(X(x), FL + z - 0.045, Z(y)); m.castShadow = m.receiveShadow = true; fp.add(m);
+      B(u - 0.002, u + 0.002, F / 2 - 0.002, F / 2 + 0.002, z - 0.05, z + 0.005, COL.black);
+    };
+    const led = (u0, u1, z) => { B(u0 + 0.03, u1 - 0.03, F - 0.05, F - 0.038, z - 0.008, z, ledM).castShadow = false; };
+    const obra = (u0, u1, v0, v1, z0, z1) => B(u0, u1, v0, v1, z0, z1, M.int);
+    const a0 = L(0, 0), a1 = L(ancho, F);
+    sinChoque(() => {
+      const rr = rng(Math.round(ancho * 1000));
+      obra(0, G, 0, F, 0, CEIL); obra(ancho - G, ancho, 0, F, 0, CEIL);                    // costados
+      obra(G, ancho - G, 0, F, 0, Z0); obra(G, ancho - G, 0, F, alto, CEIL);               // base maciza y cenefa hasta el cielo
+      let u = G;
+      modulos.forEach((M0, i) => {
+        const u0 = u, u1 = i === modulos.length - 1 ? ancho - G : u + M0.w, m = (u0 + u1) / 2; u = u1 + G;
+        if (u1 < ancho - G) obra(u1, u1 + G, 0, F, Z0, alto);             // división
+        const niveles = [Z0, ...M0.repisas.flatMap(z => [z, z + G]), alto];
+        for (let k = 0; k < niveles.length; k += 2) B(u0, u1, 0, 0.006, niveles[k], niveles[k + 1], fondoM);   // el fondo, un tramo por hueco para que la luz baje desde arriba
+        M0.repisas.forEach(z => { obra(u0, u1, 0.006, F, z, z + G); led(u0, u1, z); }); led(u0, u1, alto);
+        if (M0.arco) {                                                                     // frente con arco de medio punto bajo la repisa z
+          const z = M0.arco, o = new THREE.Mesh(arcoG(u1 - u0), M.int), [x, y] = L(m, F - 0.025);
+          o.rotation.y = girado ? Math.PI / 2 : 0; o.position.set(X(x), FL + z, Z(y)); o.castShadow = o.receiveShadow = true; fp.add(o);
+        }
+        (M0.gavetas || []).forEach(([z0, z1]) => {
+          B(u0 + 0.003, u1 - 0.003, 0.02, F, z0 + 0.003, z1 - 0.025, COL.woodL); B(u0 + 0.003, u1 - 0.003, 0.02, F - 0.03, z1 - 0.025, z1 - 0.003, COL.woodD);   // el uñero: 22 mm para meter los dedos
+        });
+        (M0.barras || []).forEach(({ z, largo, ancho: an = 0.42, n }) => {
+          B(u0, u1, F / 2 - 0.0125, F / 2 + 0.0125, z, z + 0.025, COL.black);
+          const paso = (u1 - u0 - 0.12) / n;
+          for (let k = 0; k < n; k++) if (rr() > 0.1) prenda(u0 + 0.06 + paso * (k + 0.5), z, largo * (0.86 + rr() * 0.14), an, ROPA[(rr() * ROPA.length) | 0]);
+        });
+        (M0.doblada || []).forEach(z => {                                                  // pilas de ropa doblada de 0.24 × 0.32
+          const n = Math.floor((u1 - u0 - 0.04) / 0.27), sep = (u1 - u0) / n;
+          for (let k = 0; k < n; k++) { const c = u0 + sep * (k + 0.5), alt = 3 + (rr() * 3 | 0); for (let j = 0; j < alt; j++) tinte(B(c - 0.12, c + 0.12, 0.16, 0.48, z + j * 0.035, z + j * 0.035 + 0.034, ropaM, 0.012), ROPA[(rr() * ROPA.length) | 0]); }
+        });
+        (M0.canastas || []).forEach(z => {
+          const n = Math.max(1, Math.round((u1 - u0) / 0.38)), sep = (u1 - u0) / n;
+          for (let k = 0; k < n; k++) { const c = u0 + sep * (k + 0.5), h = Math.min(0.17, sep / 2 - 0.02); B(c - h, c + h, 0.1, 0.5, z, z + 0.2, MIMBRE, 0.02); B(c - 0.05, c + 0.05, 0.5, 0.504, z + 0.13, z + 0.155, COL.woodD); }
+        });
+        (M0.zapatos || []).forEach(([z, l]) => {                                           // pares: l es el largo del zapato
+          const n = Math.floor((u1 - u0 - 0.04) / 0.2), sep = (u1 - u0) / n;
+          for (let k = 0; k < n; k++) { const c = u0 + sep * (k + 0.5), col = ROPA[(rr() * ROPA.length) | 0];
+            [-0.045, 0.045].forEach(d => { tinte(B(c + d - 0.036, c + d + 0.036, 0.5 - l, 0.5, z, z + 0.035, ropaM, 0.014), col); tinte(B(c + d - 0.032, c + d + 0.032, 0.5 - l, 0.5 - l * 0.45, z + 0.03, z + 0.08, ropaM, 0.014), col); }); }
+        });
+      });
+    }, [Math.min(a0[0], a1[0]), Math.max(a0[0], a1[0]), Math.min(a0[1], a1[1]), Math.max(a0[1], a1[1])]);
+  }
+
+  // Medidas de referencia: camas 1.38 × 1.90 y 1.00 × 1.90, mesa de noche 0.42, armarios de 0.58 de fondo y 2.36 de alto, mueble de cocina 0.60 × 0.90,
   // refri 0.63 × 0.65 × 1.75, barra de 1.82 × 0.55 a 1.06, bancos altos con asiento de 0.36 a 0.76, butacas de 0.70 × 0.68
   // Las camas van en una esquina, para dejar un paso más amplio (pedido de la dueña, 2026-09-21)
   roomGroup('d1');
-  bed('+x', 2.96, 0.8, COL.sage);                                         // en la esquina del fondo y la sala, cabecera contra la sala
-  fbox(2.56, 2.94, 1.6, 1.98, 0, 0.5, COL.woodL); lamp(2.75, 1.79, 0.5);  // mesa de noche junto a la cabecera
-  fbox(0.07, 0.65, 1.25, 2.45, 0, 2.0, COL.woodL);                        // ropero contra la pared izquierda
-  fbox(0.65, 0.67, 1.81, 1.83, 0.9, 1.2, COL.woodD); fbox(0.65, 0.67, 1.89, 1.91, 0.9, 1.2, COL.woodD);
+  bed('+x', 2.96, 0.62, COL.sage, 1.0);                                   // individual, en la esquina del fondo y la sala, cabecera contra la sala
+  fbox(2.56, 2.94, 1.24, 1.62, 0, 0.5, COL.woodL); lamp(2.75, 1.43, 0.5); // mesa de noche junto a la cabecera
+  // Armario de la niña, 1.45 de ancho contra la pared izquierda: la barra de abajo a 1.10 la alcanza ella sola (a los 5 años llega a
+  // 1.20) y la de arriba es para lo de otra temporada; zapatos y gavetas abajo, canastas de juguetes a su altura, maletero arriba
+  armario((u, v) => [0.07 + v, 1.0 + u], 1.45, 2.34, [
+    { w: 0.74, repisas: [0.32, 1.18, 2.02], barras: [{ z: 1.1, largo: 0.52, ancho: 0.32, n: 11 }, { z: 1.94, largo: 0.6, ancho: 0.34, n: 11 }], zapatos: [[0.12, 0.18]], canastas: [2.08] },
+    { w: 0.53, repisas: [0.62, 0.96, 1.3, 1.64, 2.02], gavetas: [[0.12, 0.37], [0.37, 0.62]], canastas: [0.68, 2.08], doblada: [1.02, 1.36, 1.7], arco: 2.02 },
+  ]);
   fbox(0.1, 0.84, 0.08, 0.5, 0, 0.42, 0x3E7CB1); fbox(0.09, 0.85, 0.07, 0.51, 0.42, 0.47, 0xF2C94C);   // baúl de juguetes bajo la ventana
   fbox(0.3, 0.64, 0.04, 0.08, 0.2, 0.28, 0xF2C94C);
+  // Escritorio de niña (0.60 × 0.41, a 0.55 de alto) contra la pared del baño, con repisa de libros y banquito. Deja 0.60 frente al armario
+  fbox(1.25, 1.85, 2.03, 2.44, 0.52, 0.55, COL.woodL); legs(1.27, 1.83, 2.05, 2.42, 0.52, CREMA, 0.035);
+  fcyl(1.55, 2.0, 0.14, 0.27, 0.3, COL.sage); [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]].forEach(([a, c]) => fcyl(1.55 + a, 2.0 + c, 0.012, 0, 0.27, COL.woodL));
+  sinChoque(() => {
+    fbox(1.25, 1.72, 2.27, 2.45, 1.0, 1.02, COL.woodL);
+    [0x7F9A86, 0xD9A79A, 0xF2C94C, 0x3E7CB1, 0xF1ECE2, 0xC3836A].forEach((c, i) => fbox(1.28 + i * 0.034, 1.31 + i * 0.034, 2.3, 2.44, 1.02, 1.2 + (i % 3) * 0.025, c));
+    fbox(1.32, 1.56, 2.14, 2.31, 0.55, 0.556, 0xF7F4EC); fcyl(1.75, 2.34, 0.03, 0.55, 0.64, COL.clay);   // cuaderno y vaso de lápices
+  });
 
   roomGroup('d2');
   bed('-x', 0.04, 4.8, COL.clay);                                         // en la esquina del fondo, contra la pared del pasillo y del baño
   fbox(0.45, 2.35, 5.72, 6.3, 0, 0.012, COL.rug);                          // alfombra en la franja libre, para jugar
   fbox(0.07, 0.49, 5.6, 6.02, 0, 0.5, COL.woodL); lamp(0.28, 5.81, 0.5);  // mesa de noche junto a la cabecera
-  fbox(1.66, 2.86, 6.36, 6.93, 0, 2.0, COL.woodL);                        // ropero contra el frente, en la parte sin ventana
-  fbox(2.23, 2.25, 6.34, 6.36, 0.9, 1.2, COL.woodD); fbox(2.27, 2.29, 6.34, 6.36, 0.9, 1.2, COL.woodD);
-  fbox(2.53, 2.93, 5.2, 6.1, 0, 0.8, COL.woodL);                          // cómoda contra la sala, lejos de la puerta
-  [0.22, 0.46, 0.7].forEach(z => fbox(2.515, 2.53, 5.27, 6.03, z - 0.005, z + 0.005, COL.woodD));
+  // Armario matrimonial, 1.35 de ancho contra el frente, en la parte sin ventana: doble barra para camisas y pantalones doblados
+  // (0.87 y 0.81 libres), barra larga para vestidos y abrigos (1.30 libres) sobre dos gavetas, y maletero de 0.26
+  armario((u, v) => [1.58 + u, 6.93 - v], 1.35, 2.34, [
+    { w: 0.67, repisas: [1.07, 2.02], barras: [{ z: 0.99, largo: 0.74, n: 13 }, { z: 1.94, largo: 0.74, n: 13 }], canastas: [2.08] },
+    { w: 0.5, repisas: [0.58, 2.02], gavetas: [[0.12, 0.35], [0.35, 0.58]], barras: [{ z: 1.94, largo: 1.2, n: 8 }], canastas: [2.08], arco: 2.02 },
+  ]);
+  // Cómoda baja bajo la ventana (0.90 × 0.40 × 0.66, el antepecho está a 0.70): así quedan 0.89 al pie de la cama y 0.79 frente al armario
+  fbox(0.35, 1.25, 6.43, 6.83, 0, 0.66, COL.woodL);
+  sinChoque(() => {
+    [[0.352, 0.798], [0.802, 1.248]].forEach(([a, c]) => [[0.08, 0.35], [0.354, 0.625]].forEach(([d, e]) => { fbox(a, c, 6.412, 6.43, d, e, CREMA); fbox((a + c) / 2 - 0.06, (a + c) / 2 + 0.06, 6.395, 6.412, e - 0.05, e - 0.038, COL.black); }));
+    fbox(2.94, 2.958, 5.2, 5.7, 0.3, 1.9, COL.black); fbox(2.936, 2.94, 5.215, 5.685, 0.315, 1.885, M.mirror);   // espejo de cuerpo entero frente al pie de la cama
+  });
 
   roomGroup('bano');
-  fbox(0.07, 0.9, 3.05, 3.93, 0, 0.05, COL.white);                        // ducha de 0.83 × 0.88
-  const part = fbox(0.9, 0.92, 3.05, 3.55, 0.05, 1.95, M.clearGlass); part.castShadow = false;
-  fcyl(0.48, 3.94, 0.015, 1.4, 1.95, COL.steel); fcyl(0.48, 3.86, 0.07, 1.93, 1.96, COL.steel); // regadera en la pared, no frente a la ventana
-  fbox(1.29, 1.73, 3.74, 3.94, 0.4, 0.78, COL.white);                     // inodoro: tanque
-  fcyl(1.51, 3.52, 0.18, 0, 0.4, COL.white, 0.2).scale.z = 1.2;           // taza alargada de 0.48
-  fcyl(1.51, 3.52, 0.2, 0.4, 0.43, COL.white).scale.z = 1.2;
-  fcyl(1.25, 2.74, 0.08, 0, 0.8, COL.white, 0.06); fbox(1.0, 1.5, 2.54, 2.94, 0.8, 0.88, COL.white); // lavatorio de pedestal
-  fbox(1.05, 1.45, 2.54, 2.555, 1.15, 1.75, M.mirror);
+  /* Redistribuido el 2026-12-29: antes el inodoro quedaba atravesado a 0.24 de la puerta. Ahora la entrada está libre, la ducha usa todo
+     el fondo (0.80 × 1.38, con paso de 0.65 entre dos vidrios) y el inodoro queda de lado, con 0.38 del centro a cada costado */
+  fbox(0.07, 0.87, 2.56, 3.94, 0, 0.05, COL.white);
+  [[2.56, 2.93], [3.58, 3.94]].forEach(([a, c]) => { fbox(0.87, 0.882, a, c, 0.05, 1.95, M.clearGlass).castShadow = false; });
+  fcyl(0.3, 2.56, 0.015, 1.4, 1.95, COL.steel); fcyl(0.3, 2.65, 0.07, 1.93, 1.96, COL.steel);   // regadera en la pared del dormitorio 1
+  fbox(1.33, 1.77, 2.55, 2.74, 0.4, 0.78, COL.white);                     // inodoro: tanque
+  fcyl(1.55, 2.94, 0.18, 0, 0.4, COL.white, 0.2).scale.z = 1.2;           // taza alargada de 0.48
+  fcyl(1.55, 2.94, 0.2, 0.4, 0.43, COL.white).scale.z = 1.2;
+  fcyl(1.22, 3.78, 0.08, 0, 0.8, COL.white, 0.06); fbox(1.01, 1.43, 3.6, 3.93, 0.8, 0.88, COL.white);   // lavatorio de pedestal, 0.42 × 0.33
+  fbox(1.02, 1.42, 3.92, 3.934, 1.15, 1.75, M.mirror);
 
   roomGroup('sala');
   // Cocina en L: fregadero bajo la ventana del fondo, cocina y alacena en la pared derecha
-  fbox(4.2, W - 0.04, 0.04, 0.64, 0, 0.86, COL.cab); fbox(4.18, W - 0.04, 0.04, 0.66, 0.86, 0.9, COL.top);
-  fbox(5.24, W - 0.04, 0.64, 1.85, 0, 0.86, COL.cab); fbox(5.22, W - 0.04, 0.66, 1.85, 0.86, 0.9, COL.top);
+  fbox(4.2, W - 0.04, 0.04, 0.59, 0, 0.1, COL.woodD); fbox(4.2, W - 0.04, 0.04, 0.62, 0.1, 0.86, COL.cab); fbox(4.18, W - 0.04, 0.04, 0.66, 0.86, 0.9, COL.top);
+  fbox(5.31, W - 0.04, 0.62, 1.85, 0, 0.1, COL.woodD); fbox(5.26, W - 0.04, 0.62, 1.85, 0.1, 0.86, COL.cab); fbox(5.22, W - 0.04, 0.66, 1.85, 0.86, 0.9, COL.top);
   fbox(4.72, 5.22, 0.17, 0.52, 0.9, 0.906, COL.sink);
   fcyl(4.97, 0.12, 0.015, 0.9, 1.15, COL.steel); fbox(4.96, 4.98, 0.12, 0.3, 1.12, 1.15, COL.steel);
   fbox(5.3, 5.78, 1.0, 1.55, 0.9, 0.91, COL.black);
   [[5.42, 1.14], [5.66, 1.14], [5.42, 1.4], [5.66, 1.4]].forEach(([x, y]) => fcyl(x, y, 0.07, 0.91, 0.92, COL.burner));
-  fbox(5.5, W - 0.04, 0.66, 1.85, 1.5, 2.2, COL.cab);
+  fbox(5.52, W - 0.04, 0.66, 1.85, 1.5, 2.2, COL.cab);
+  // Frentes de los muebles: puertas y gavetas de 18 mm con 4 mm de luz entre una y otra, jaladeras negras y horno bajo la cocina
+  sinChoque(() => {
+    const e = 0.002, jal = 0.008;
+    [[4.2, 4.72], [4.72, 5.24]].forEach(([a, b], i) => {                                   // bajo el fregadero, dan a la sala
+      fbox(a + e, b - e, 0.62, 0.638, 0.104, 0.856, COL.cab); const x = i ? a + 0.05 : b - 0.05; fbox(x - jal, x + jal, 0.638, 0.66, 0.6, 0.78, COL.black);
+    });
+    const frente = (x, y0, y1, z0, z1, c = COL.cab) => fbox(x, x + 0.018, y0 + e, y1 - e, z0 + e, z1 - e, c);
+    [[0.102, 0.36], [0.36, 0.62], [0.62, 0.858]].forEach(([a, b]) => { frente(5.242, 0.66, 1.0, a, b); fbox(5.22, 5.242, 0.74, 0.92, b - 0.055, b - 0.04, COL.black); });   // gavetas
+    frente(5.242, 1.0, 1.55, 0.102, 0.24); frente(5.242, 1.0, 1.55, 0.24, 0.74, COL.black); frente(5.242, 1.0, 1.55, 0.74, 0.858, COL.steel);                              // horno de 0.55
+    fbox(5.215, 5.23, 1.06, 1.49, 0.68, 0.695, COL.steel); [1.08, 1.46].forEach(y => fbox(5.23, 5.242, y, y + 0.012, 0.68, 0.695, COL.steel));
+    [1.12, 1.22, 1.33, 1.43].forEach(y => fbox(5.226, 5.242, y - 0.014, y + 0.014, 0.785, 0.813, COL.black));                                                             // perillas
+    frente(5.242, 1.55, 1.85, 0.102, 0.858); fbox(5.22, 5.242, 1.585, 1.601, 0.6, 0.78, COL.black);
+    [[0.66, 1.055], [1.055, 1.455], [1.455, 1.85]].forEach(([a, b], i) => { frente(5.502, a, b, 1.5, 2.2); const y = i ? a + 0.045 : b - 0.045; fbox(5.48, 5.502, y - jal, y + jal, 1.54, 1.7, COL.black); });
+  });
   // Refri hueca: casco, adentro blanco (se ilumina al abrir) con tres repisas de vidrio y comida, y la puerta con su jaladera en
   // una bisagra del lado del fondo, para que en el juego se pueda abrir (FRIDGE)
   fbox(5.21, 5.81, 1.93, 1.96, 0, 1.75, COL.steel); fbox(5.21, 5.81, 2.55, 2.58, 0, 1.75, COL.steel);        // costados
@@ -1165,7 +1292,33 @@
   // Termina en x = 4.02, a plomo con las dos puertas, así queda libre el paso de 0.96 m entre las puertas y el pasillo
   fbox(4.04, W - 0.04, 2.64, 2.92, 0, 1.02, COL.cab); fbox(4.02, W - 0.04, 2.62, 3.17, 1.02, 1.06, COL.top);
   [4.32, 4.92, 5.52].forEach(x => stool(x, 3.33));                        // tres bancos a 0.60 del lado de la sala
-  // Sala: dos butacas contra la pared derecha, sin nada en medio (pedido de la dueña, 2026-09-20: sin sofá, sin tele
+  /* Minibar aéreo sobre la barra (pedido de la dueña, 2026-12-29): del largo de la barra (1.78) y delgado, 0.30 × 0.48, del mismo fibrocemento de los
+     armarios y pintado como la pared. Un lado se apoya en la pared y el otro en una pata de 8 cm parada en la punta de la barra. Quedan 0.60
+     libres entre la barra y el minibar. Tres nichos con luz, el del centro con arco, y copas colgadas */
+  sinChoque(() => {
+    const x0 = 4.04, x1 = 5.82, y0 = 2.74, y1 = 3.04, z0 = 1.66, z1 = 2.14, e = 0.05, an = (x1 - 0.03 - x0 - 0.08 - 2 * e) / 3, n = [0, 1, 2].map(i => [x0 + 0.08 + i * (an + e), x0 + 0.08 + i * (an + e) + an]), o = (...a) => fbox(...a, M.int);
+    o(x0, x0 + 0.08, y0, y1, 1.06, z1);                                                    // pata, de la barra hasta arriba
+    o(x0 + 0.08, x1, y0, y1, z0, z0 + e); o(x0 + 0.08, x1, y0, y1, z1 - e, z1);            // piso y tapa
+    [0, 1].forEach(i => o(n[i][1], n[i][1] + e, y0, y1, z0 + e, z1 - e)); o(x1 - 0.03, x1, y0, y1, z0 + e, z1 - e);   // divisiones y costado de la pared
+    n.forEach(([a, c]) => { fbox(a, c, y0, y0 + 0.006, z0 + e, z1 - e, fondoM); fbox(a + 0.03, c - 0.03, y1 - 0.07, y1 - 0.058, z1 - e - 0.008, z1 - e, ledM).castShadow = false; });
+    { const a = new THREE.Mesh(arcoG(an), M.int); a.position.set(X((n[1][0] + n[1][1]) / 2), FL + z1 - e, Z(y1 - 0.025)); a.castShadow = a.receiveShadow = true; fp.add(a); }
+    fbox(x0 + 0.12, x1 - 0.06, 2.885, 2.897, z0 - 0.007, z0, ledM);                         // luz sobre la barra
+    const cristal = std({ color: 0xE6F0F2, roughness: .04, transparent: true, opacity: .32, clearcoat: 1 });
+    const torno = (pts, x, y, z, m) => { const t = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([a, c]) => new THREE.Vector2(a, c)), 20), m); t.position.set(X(x), FL + z, Z(y)); t.castShadow = !m.transparent; t.receiveShadow = true; fp.add(t); };
+    const copa = [[0.034, 0], [0.034, -0.004], [0.004, -0.008], [0.004, -0.075], [0.03, -0.095], [0.038, -0.125], [0.031, -0.165]];   // colgada de la base
+    [-0.026, 0.026].forEach(d => fbox(4.25, 5.25, 2.96 + d - 0.004, 2.96 + d + 0.004, z0 - 0.018, z0 - 0.01, COL.black)); [4.25, 4.75, 5.24].forEach(x => fbox(x, x + 0.01, 2.93, 2.99, z0 - 0.012, z0, COL.black));
+    for (let i = 0; i < 9; i++) torno(copa, 4.31 + i * 0.11, 2.96, z0 - 0.006, cristal);
+    const bot = h => [[0, 0], [0.037, 0], [0.037, h * 0.6], [0.014, h * 0.76], [0.014, h], [0, h]];
+    [[4.2, 0x24402C, .3], [4.31, 0x4B1E22, .3], [4.42, 0x8A5A20, .27], [4.53, 0xC9D6D8, .28]].forEach(([x, c, h], i) =>
+      torno(bot(h), x, 2.87 + (i % 2) * 0.05, z0 + e, std({ color: c, roughness: .08, clearcoat: 1, clearcoatRoughness: .04 })));
+    [4.83, 4.93, 5.03].forEach(x => torno([[0, 0], [0.032, 0], [0.036, 0.1], [0.033, 0.1], [0.029, 0.006], [0, 0.006]], x, 2.92, z0 + e, cristal));
+    [[5.35, CREMA], [5.45, COL.sage], [5.55, COL.clay]].forEach(([x, k]) => fcyl(x, 2.9, 0.036, z0 + e, z0 + e + 0.09, k, 0.042)); fcyl(5.69, 2.88, 0.045, z0 + e, z0 + e + 0.19, COL.white);
+    [4.32, 5.5].forEach((x, i) => {                                                       // matitas encima
+      fcyl(x, 2.89, 0.055, z1, z1 + 0.1, COL.pot, 0.065);
+      const lm = new THREE.Mesh(leafGeo(0.08, 31 + i), leafMats[1]); lm.position.set(X(x), FL + z1 + 0.14, Z(2.89)); lm.castShadow = true; fp.add(lm);
+    });
+  });
+  // Sala: dos butacas contra la pared derecha, sin nada en medio (pedido de la dueña, 2026-09-20: sin sofá
   // y sin mesita). La de atrás arranca en y = 4.14, para dejar 0.60 detrás de los bancos de la barra, y la del frente
   // termina en y = 5.90, a 0.06 de la pared del frente. El respaldo llega a x = 5.80, justo por dentro de las columnas
   fbox(4.35, 5.82, 4.08, 5.92, 0, 0.012, COL.rug);
@@ -1242,14 +1395,31 @@
     const lm = new THREE.Mesh(leafGeo(0.11, 13), leafMats[1]); lm.position.set(X(x0 + d / 2), FL + h + 0.2, Z(y1 - 0.14)); lm.castShadow = true; fp.add(lm);
   }
   roomGroup('d1');
-  hangPicture(2.96, -1, 0.8, 1.5, 0.7, 0.5, 0);                      // sobre la cabecera
+  hangPicture(2.96, -1, 0.62, 1.5, 0.7, 0.5, 0);                      // sobre la cabecera
   curtains(0.04, 1, 0.06, 1.44, 2.05, 0.95);
   roomGroup('d2');
   hangPicture(0.04, 1, 4.8, 1.5, 0.7, 0.5, 1);
   curtains(D - 0.04, -1, 0.06, 1.44, 2.05, 0.62);
   roomGroup('sala');
-  shelf(3.04, 4.15, 5.05, 1.05);
-  hangPicture(3.04, 1, 4.6, 1.62, 0.75, 0.55, 2);
+  /* Pared de la tele (pedido de la dueña, 2026-12-29; antes había ahí una estantería y un cuadro que se metía en la columna): panel
+     alistonado de piso a cielo entre las dos columnas, 1.00 de ancho, tele de 43" (0.96 × 0.56) por delante de la columna y mueble
+     flotante de 0.28. El centro de la tele queda a 1.15, a la altura de los ojos sentado en las butacas, que están a 2.20 */
+  sinChoque(() => {
+    listones(3.067, 3.099, 4.07, 5.07, 0, CEIL, 1);   // por delante de la columna, que sale 25 mm de la pared
+    fbox(3.04, 3.067, 4.07, 4.93, 0, CEIL, FELTRO); fbox(3.066, 3.099, 5.07, 5.08, 0, CEIL, COL.black);
+    fbox(3.099, 3.109, 4.3, 4.84, 0.98, 1.32, COL.black);                                             // soporte
+    fbox(3.101, 3.08, 4.2, 4.94, 0.93, 0.945, ledM); fbox(3.101, 3.08, 4.2, 4.94, 1.355, 1.37, ledM);  // luz detrás
+    fsoft(3.109, 3.139, 4.09, 5.05, 0.87, 1.43, COL.black, 0.006);
+    const cuadro = painting(2), tele = std({ color: 0x0A0B0C, roughness: .12, clearcoat: 1, clearcoatRoughness: .05, emissive: 0xffffff, emissiveMap: cuadro.map, emissiveIntensity: .55 });
+    fbox(3.139, 3.141, 4.1, 5.04, 0.885, 1.42, tele);
+  }, null);
+  fbox(3.099, 3.379, 4.07, 5.07, 0.3, 0.56, CREMA); fbox(3.099, 3.383, 4.07, 5.07, 0.56, 0.58, COL.woodL);
+  sinChoque(() => {
+    [4.07, 4.572].forEach(y => fbox(3.379, 3.397, y + 0.002, y + 0.496, 0.302, 0.545, CREMA)); fbox(3.147, 3.357, 4.1, 5.04, 0.292, 0.3, ledM);
+    [[0x7A3B2E, 0.2], [0x2F5D73, 0.17], [0xE8E0D0, 0.18]].forEach(([c, a], i) => fbox(3.157, 3.157 + a, 4.13, 4.38, 0.58 + i * 0.028, 0.606 + i * 0.028, c));
+    fcyl(3.227, 4.92, 0.045, 0.58, 0.68, COL.pot, 0.055);
+    const lm = new THREE.Mesh(leafGeo(0.08, 13), leafMats[1]); lm.position.set(X(3.227), FL + 0.73, Z(4.92)); lm.castShadow = true; fp.add(lm);
+  });
 
   roomGroup('corredor');
   fbox(3.24, 3.84, 6.1, 6.45, -0.03, -0.018, COL.mat);
@@ -1595,7 +1765,9 @@
     const v0 = vOf(...EP(stairE, 0)), kV = vOf(...EP(stairE, 1)) - v0, tOf = v => (v - v0) / kV;
     const tTop = tOf(BOQ.depth);
     const st = leftStair(tTop, 0, floorY(...EP(stairE, tTop - 3.6)), extraBoq); GRADA.boq = st;
-    gardenZone(st, 0.15, undefined, extraBoq, 9);
+    // La primera jardinera arranca 0.45 adentro de la línea de la calle, para que quede detrás del portón
+    const s0 = Math.min(...[LEFT.edge, LEFT.edge + LEFT.bed].map(e => sIn(...EP(e, 0)))), kS = sIn(...EP(stairE, 1)) - sIn(...EP(stairE, 0));
+    gardenZone(st, (0.45 - s0) / kS, undefined, extraBoq, 9);
   }
 
   /* Macetas en la grada (2026-11-25): una cada tres escalones, en la orilla del lado de la casa (la otra orilla ya tiene las
@@ -1928,14 +2100,15 @@
      Techo losa (capa Techo losa, encima de la anterior): techo de una sola agua con caída hacia la calle, baranda de madera en las
      tres orillas de afuera y jardineras colgadas de la baranda, con las matas cayendo por la orilla */
   const LOSA = { clear: 2.1, thick: 0.15, beam: 0.1, col: 0.25, over: 0.3 };
-  const TECHO = { low: 2.25, high: 2.7, thick: 0.08, post: 0.12, rail: 0.95 };
+  const TECHO = { low: 2.2, high: 2.82, thick: 0.08, post: 0.12, rail: 1.07, back: 0.52 };   // 12 % de caída, baranda de 1.07; back: traslape sobre la canoa de la casa
+  const CARRO = { largo: 4.4, ancho: 1.8, w: -1.25, v: 2.6, x: 0, z: 0 };        // carro de referencia: w y v, su centro desde el vértice 1
   const losaG = new THREE.Group(); boqG.add(losaG);              // la losa solo existe con el boquete
   const losaRoof = new THREE.Group(); losaG.add(losaRoof);       // el techo, la baranda y las matas van con la losa
   let losaY = 0, losaMid = [0, 0];
   // Para el juego: las gradas del frente de la casa (LF, en el plano), los postes y las columnas de la losa y su planta (para el
   // mapa). fitLosaFront acomoda las gradas del frente cuando se mueve la casa
   let HAM = null;                                                // la hamaca del techo de la losa (se arma con el patio de juegos)
-  let LF = { x0: 0, x1: 0, y0: 0, depth: 0, n: 3, side: 0.3 }, losaPosts = [], losaCols = [], losaPoly = [], losaFront = null, fitLosaFront = () => {};
+  let LF = { x0: 0, x1: 0, y0: 0, depth: 0, n: 3, side: 0.3 }, losaPosts = [], losaCols = [], losaPoly = [], losaFront = null, cierre = null, fitLosaFront = () => {};
   {
     const conc = std({ color: 0xBEB9B1, map: T_concrete, roughness: .95 });
     const wood = std({ color: 0x9A6B3C, roughness: .7 });
@@ -1983,6 +2156,7 @@
       while (losaFront.children.length) losaFront.children.pop().geometry.dispose();
       Object.assign(LF, { x0: -0.08, x1: W + 0.36, y0: D + 0.08, depth: BOQ.gap + MOVE.front, n: 3, side: 0.3 });
       losaFront.visible = Math.abs(MOVE.turn) < 0.005 && LF.depth > 0.3;
+      if (cierre) cierre.visible = Math.abs(MOVE.turn) < 0.005 && MOVE.front < 0.2;
       for (let k = 1; k <= LF.n; k++) {
         const top = losaY * k / (LF.n + 1), ya = LF.y0 + LF.depth * (k - 1) / LF.n, yb = LF.y0 + LF.depth;
         const xa = LF.x0 - (LF.n - k) * LF.side;                             // la esquina: los de abajo salen más a la izquierda
@@ -1999,6 +2173,18 @@
       const inw = [-cn[0] * LOSA.col / 2, -cn[1] * LOSA.col / 2];                 // media columna hacia adentro del lote
       const beam = addBox(len, LOSA.beam, LOSA.col, conc, (A[0] + B[0]) / 2 + inw[0], soffit - LOSA.beam / 2, (A[1] + B[1]) / 2 + inw[1], losaG);
       beam.rotation.y = yaw;
+      // La viga sigue 0.15 hacia arriba de la losa (viga invertida, bajo la baranda): 0.40 de peralte sin quitarle altura a la entrada
+      addBox(len, 0.15, LOSA.col, conc, (A[0] + B[0]) / 2 + inw[0], losaY + 0.075, (A[1] + B[1]) / 2 + inw[1], losaG).rotation.y = yaw;
+      /* Vigas hacia el fondo (2026-12-29): una entre los dos campos, de la columna del centro al muro de atrás, y otra en la orilla de la
+         grada con una columna a medio claro. Así la losa de 15 cm trabaja con claros de unos 3 m y no de 6. Cuelgan 0.30, pero no
+         pasan sobre los carros. Son medidas de anteproyecto: las definitivas las calcula quien haga la estructura */
+      const viga = (a, c) => { const L = Math.hypot(c[0] - a[0], c[1] - a[1]); addBox(0.25, 0.3, L, conc, (a[0] + c[0]) / 2, soffit - 0.15, (a[1] + c[1]) / 2, losaG).rotation.y = Math.atan2(c[0] - a[0], c[1] - a[1]); };
+      const atras = poly.filter(([x, z]) => sIn(x, z) >= 0.05), izq = q => q.reduce((m, k) => eOf(...k) > eOf(...m) ? k : m), lado = k => [k[0] - be[0] * 0.13, k[1] - be[1] * 0.13];
+      const cM = [(A[0] + B[0]) / 2 + inw[0], (A[1] + B[1]) / 2 + inw[1]], hM = BOQ.depth - vOf(...cM);
+      viga(cM, [cM[0] + bu[0] * hM, cM[1] + bu[1] * hM]);
+      const i0 = lado(izq(front)), i1 = lado(izq(atras)), im = [(i0[0] + i1[0]) / 2, (i0[1] + i1[1]) / 2];
+      viga(i0, i1);
+      { const bot = floorY(...im) - 0.25; addBox(LOSA.col, soffit - bot, LOSA.col, conc, im[0], (soffit + bot) / 2, im[1], losaG).rotation.y = eYaw; losaCols.push(im); }
       const e = (LOSA.col / 2 + 0.05) / len;
       [e, 0.5, 1 - e].forEach(f => {
         const x = A[0] + (B[0] - A[0]) * f + inw[0], z = A[1] + (B[1] - A[1]) * f + inw[1];
@@ -2007,7 +2193,7 @@
       });
 
       /* Portones (capa Techo losa, pedido de la dueña, 2026-09-21), para que el boquete quede cerrado: uno seccional de lámina
-         en cada entrada de carro, entre las caras de las columnas y de la viga al piso, y uno peatonal de barrotes en la franja
+         en cada entrada de carro, entre las caras de las columnas y de la viga al piso, y la entrada peatonal en la franja
          de la izquierda, entre la última columna y la tapia. La base de cada uno sigue el piso, que baja con la calle */
       const P = (f, off = 0) => [A[0] + (B[0] - A[0]) * f + inw[0] + cn[0] * off, A[1] + (B[1] - A[1]) * f + inw[1] + cn[1] * off];
       // Hoja de a a b, de grueso th, con la base pegada al piso y arriba a top. Se arma directo en el mundo
@@ -2042,24 +2228,63 @@
       const west = eOf(...A) > eOf(...B) ? 0 : 1;                                            // la esquina del lado de la tapia
       const C = west ? B : A, u = west ? [(B[0] - A[0]) / len, (B[1] - A[1]) / len] : [(A[0] - B[0]) / len, (A[1] - B[1]) / len];
       const toTapia = -eOf(...C) / (u[0] * be[0] + u[1] * be[1]);                             // metros de C a la tapia
-      if (toTapia > 0.8) {
-        const g0 = [C[0] + u[0] * (LOSA.col + 0.05) + inw[0], C[1] + u[1] * (LOSA.col + 0.05) + inw[1]];
-        const g1 = [C[0] + u[0] * (toTapia - 0.12) + inw[0], C[1] + u[1] * (toTapia - 0.12) + inw[1]];
-        const barsM = std({ color: 0xffffff, roughness: .5, metalness: .4, side: THREE.DoubleSide, alphaTest: 0.5, map: tex(128, 128, g => {
-          g.clearRect(0, 0, 128, 128); g.fillStyle = '#2A2D30';
-          for (let x = 4; x < 128; x += 13) g.fillRect(x, 0, 3.2, 128);                        // un barrote cada 10 cm
-          g.fillRect(0, 0, 128, 5); g.fillRect(0, 123, 128, 5);                                   // travesaños
-        }) });
-        barsM.map.repeat.set(1, 1);
-        const gy = Math.max(floorY(...g0), floorY(...g1));
-        leaf(g0, g1, gy + 2.0, 0.02, barsM);
-        [g0, g1].forEach(([x, z]) => {
-          const fy = floorY(x, z);
-          addBox(0.08, gy + 2.05 - fy + 0.2, 0.08, steelM, x, (gy + 2.05 + fy - 0.2) / 2, z, losaRoof).rotation.y = yaw;
-        });
-        const [mx, mz] = [(g0[0] + g1[0]) / 2, (g0[1] + g1[1]) / 2], L = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]);
-        addBox(L, 0.05, 0.05, steelM, mx, gy + 2.0, mz, losaRoof).rotation.y = yaw;
+      /* Entrada peatonal (rehecha el 2026-12-29: quedaba un hueco de 0.35 junto a la columna y la jardinera la atravesaba). Un portal que
+         calza de la columna de la losa a la tapia: la viga del frente sigue hasta un pilar de 0.20, con un umbral a nivel. Adentro, una hoja
+         de 1.05 × 2.10 frente a la grada, un paño fijo frente a las jardineras y un montante de barrotes hasta la viga */
+      if (toTapia > 1.4) {
+        // d: metros desde la esquina de la losa hacia la tapia. La cara de la columna queda en d = −0.05
+        const pt = (d, off) => [C[0] + u[0] * d + inw[0] + cn[0] * off, C[1] + u[1] * d + inw[1] + cn[1] * off];
+        const caja = (d0, d1, y0, y1, th, m, g = losaRoof, off = 0) => { const [x, z] = pt((d0 + d1) / 2, off), o = addBox(d1 - d0, y1 - y0, th, m, x, (y0 + y1) / 2, z, g); o.rotation.y = yaw; return o; };
+        const T0 = 0.05, D0 = -0.05, D1 = toTapia - 0.27, D2 = toTapia - 0.05, luz = soffit - LOSA.beam;   // vano D0 a D1; pilar D1 a D2
+        const fl = d => floorY(...pt(d, 0)), alto = Math.max(fl(D0), fl(D2)) + 0.03, bajo = Math.min(fl(D0), fl(D2)) - 0.25;
+        caja(0, D2, luz, losaY + 0.15, LOSA.col, conc, losaG);                                       // la viga sigue
+        caja(D1, D2, bajo, luz, LOSA.col, conc, losaG);                                              // pilar
+        caja(D0, D1, bajo, alto, 0.3, conc, losaG);                                                  // umbral
+        const H = alto + 2.13, M0 = D0 + T0 + 1.06, M1 = M0 + T0;                                    // alto de la hoja y parante del medio
+        caja(D0, D0 + T0, alto, luz, 0.06, steelM); caja(M0, M1, alto, luz, 0.06, steelM); caja(D1 - T0, D1, alto, luz, 0.06, steelM);   // marcos
+        caja(D0, D1, luz - T0, luz, 0.06, steelM); caja(D0, D1, H, H + T0, 0.06, steelM);
+        const barras = (a, c, y0, y1, th = 0.02) => { const n = Math.max(1, Math.ceil((c - a) / 0.115)); for (let k = 1; k < n; k++) { const d = a + (c - a) * k / n; caja(d - 0.0095, d + 0.0095, y0, y1, th, steelM); } };
+        const pano = (a, c) => {                                                                     // marco de 4 cm, lámina abajo y barrotes arriba
+          const y0 = alto + 0.02, y1 = H - 0.008, m = y0 + 0.92;
+          caja(a, a + 0.04, y0, y1, 0.04, steelM); caja(c - 0.04, c, y0, y1, 0.04, steelM);
+          [y0, m, y1 - 0.04].forEach(y => caja(a + 0.04, c - 0.04, y, y + 0.04, 0.04, steelM));
+          const l = caja(a + 0.04, c - 0.04, y0 + 0.04, m, 0.015, doorM); scaleUV(l.geometry, c - a, 0.88);
+          barras(a + 0.04, c - 0.04, m + 0.04, y1 - 0.04);
+        };
+        pano(D0 + T0 + 0.005, M0 - 0.005); pano(M1, D1 - T0);
+        barras(D0 + T0, M0, H + T0, luz - T0); barras(M1, D1 - T0, H + T0, luz - T0);
+        const inox = std({ color: 0xC5CACD, roughness: .28, metalness: .9 });                        // llavín, jaladera y bisagras
+        caja(M0 - 0.075, M0 - 0.015, alto + 0.98, alto + 1.16, 0.06, steelM); [0.045, -0.045].forEach(o => caja(M0 - 0.055, M0 - 0.035, alto + 1.2, alto + 1.55, 0.02, inox, losaRoof, o));
+        [0.25, 1.05, 1.9].forEach(h => caja(D0 + T0 - 0.012, D0 + T0 + 0.018, alto + h, alto + h + 0.1, 0.07, steelM));
       }
+    }
+
+    /* Carro de referencia (2026-12-29): SUV compacto de 4.40 × 1.80 × 1.64 en el campo derecho, que es el más corto, para ver que cabe */
+    {
+      const g = new THREE.Group(), x = CARRO.x = c1[0] + bw[0] * CARRO.w + bu[0] * CARRO.v, z = CARRO.z = c1[1] + bw[1] * CARRO.w + bu[1] * CARRO.v;
+      const pintura = std({ color: 0x4A6572, roughness: .5, metalness: .1, clearcoat: 1, clearcoatRoughness: .06 }), vidrio = std({ color: 0x0E1316, roughness: .06, metalness: .1, clearcoat: 1, clearcoatRoughness: .04 });
+      const llanta = std({ color: 0x17181A, roughness: .85 }), aro = std({ color: 0xB9BEC2, roughness: .28, metalness: .9 }), plast = std({ color: 0x222528, roughness: .6 });
+      const pieza = (pts, ancho, m, arcos, cierre = 0) => {                     // perfil de lado (z, y), extruido a lo ancho; cierre: cuánto se angosta arriba
+        const h = new THREE.Shape(); pts.forEach(([a, c], i) => i ? h.lineTo(a, c) : h.moveTo(a, c));
+        if (arcos) [1.33, -1.33].forEach(a => { h.lineTo(a + 0.39, 0.3); h.absarc(a, 0.34, 0.39, -0.1, Math.PI + 0.1, false); }); h.closePath();
+        const q = new THREE.ExtrudeGeometry(h, { depth: ancho - 0.1, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03, bevelSegments: 3, curveSegments: 14 });
+        q.translate(0, 0, -(ancho - 0.1) / 2); q.rotateY(-Math.PI / 2); const k = q.attributes.position;
+        if (cierre) for (let i = 0; i < k.count; i++) k.setX(i, k.getX(i) * (1 - cierre * Math.max(0, k.getY(i) - 1) / 0.6));
+        q.computeVertexNormals(); const o = new THREE.Mesh(q, m); o.castShadow = o.receiveShadow = true; g.add(o); return o;
+      };
+      pieza([[-2.17, 0.34], [-2.17, 0.88], [-2.08, 1.02], [0.98, 1.02], [1.9, 0.9], [2.12, 0.76], [2.17, 0.6], [2.17, 0.34]], CARRO.ancho, pintura, true);
+      pieza([[-2.02, 1.02], [-1.72, 1.55], [-0.02, 1.57], [0.92, 1.02]], 1.66, vidrio, false, 0.17);
+      pieza([[-1.86, 1.575], [-1.6, 1.61], [-0.2, 1.61], [0.08, 1.575]], 1.4, pintura);
+      [-0.95, 0.12].forEach(k => [-1, 1].forEach(l => { const o = addBox(0.03, 0.62, 0.07, pintura, l * 0.765, 1.28, k, g); o.rotation.z = l * 0.24; }));
+      [-1.33, 1.33].forEach(k => [-1, 1].forEach(l => [[0.34, 0.22, llanta, 0.77], [0.215, 0.23, aro, 0.772], [0.05, 0.24, plast, 0.774]].forEach(([ra, an, m, d]) => {
+        const o = new THREE.Mesh(new THREE.CylinderGeometry(ra, ra, an, 28), m); o.rotation.z = Math.PI / 2; o.position.set(l * d, 0.34, k); o.castShadow = o.receiveShadow = true; g.add(o); })));
+      const faro = std({ color: 0xF4F7FA, roughness: .1, clearcoat: 1 }), stop = std({ color: 0x9E1B1B, roughness: .2, clearcoat: 1 });
+      [-1, 1].forEach(l => { addBox(0.42, 0.1, 0.06, faro, l * 0.62, 0.77, 2.15, g); addBox(0.34, 0.14, 0.05, stop, l * 0.66, 0.86, -2.19, g); addBox(0.2, 0.12, 0.1, pintura, l * 0.97, 1.05, 0.68, g);
+        [-0.42, 0.42].forEach(k => addBox(0.02, 0.03, 0.16, aro, l * 0.915, 0.86, k - 0.28, g)); addBox(0.012, 0.6, 0.008, plast, l * 0.93, 0.68, -0.2, g); });
+      addBox(0.9, 0.16, 0.04, plast, 0, 0.55, 2.19, g); addBox(1.5, 0.12, 0.05, plast, 0, 0.42, -2.19, g); addBox(0.32, 0.16, 0.01, COL.white ? mat(COL.white) : aro, 0, 0.68, -2.205, g);
+      const dx = (floorY(x + 1, z) - floorY(x - 1, z)) / 2, dz = (floorY(x, z + 1) - floorY(x, z - 1)) / 2;       // parado sobre el piso, con su pendiente
+      g.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3(-dx, 1, -dz).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI));
+      g.position.set(x, floorY(x, z) + 0.012, z); losaG.add(g);
     }
 
     // Techo de una sola agua: alto del lado de la casa y con caída hacia la calle, para que el agua no caiga en el patio
@@ -2081,7 +2306,8 @@
     };
     const mid = i => { const a = poly[i], b = poly[(i + 1) % poly.length]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
     // Sin vuelo sobre la colindancia derecha, para no pasar el techo al lote del vecino
-    const over = poly.map((q, i) => wOf(...mid(i)) > -0.05 ? 0 : LOSA.over);
+    // Atrás pasa sobre la canoa de la casa (la traslapa 0.20), para que no llueva en las gradas
+    const over = poly.map((q, i) => wOf(...mid(i)) > -0.05 ? 0 : vOf(...mid(i)) > BOQ.depth ? TECHO.back : LOSA.over);
     const rgeo = new THREE.ExtrudeGeometry(shapeOf(offsetPoly(poly, over)), { depth: TECHO.thick, bevelEnabled: false });
     rgeo.rotateX(-Math.PI / 2); scaleUV(rgeo, 1 / 0.19, 1);
     const rp = rgeo.attributes.position;
@@ -2089,6 +2315,15 @@
     rp.needsUpdate = true; rgeo.computeVertexNormals();
     const cover = new THREE.Mesh(rgeo, [zinc, wood]);                              // la lámina arriba y la fascia de madera al canto
     cover.castShadow = cover.receiveShadow = true; losaRoof.add(cover);
+    // Cierre de policarbonato entre ese borde y la canoa de la casa: tapa la lluvia con viento y deja pasar la luz. Queda 0.10 para ventilar
+    {
+      const v = BOQ.depth + BOQ.wall + TECHO.back - 0.06, x1 = c1[0], x0 = Math.min(...poly.map(q => q[0])), z = c1[1] + bu[1] * v, top = techoY(x1, z), bajo = FL + CEIL + 0.38;
+      cierre = new THREE.Group(); cierre.userData.live = true; losaRoof.add(cierre);   // se esconde si la casa se corre (fitLosaFront)
+      const poli = std({ color: 0xEAF1F2, roughness: .35, transparent: true, opacity: .42, side: THREE.DoubleSide });
+      const m = addBox(x1 - x0, top - bajo, 0.01, poli, (x0 + x1) / 2, (top + bajo) / 2, z, cierre); m.castShadow = false;
+      [bajo, top - 0.03].forEach(y => addBox(x1 - x0, 0.05, 0.05, wood, (x0 + x1) / 2, y, z, cierre));
+      for (let i = 0; i <= 6; i++) addBox(0.05, top - bajo, 0.05, wood, x0 + 0.025 + (x1 - x0 - 0.05) * i / 6, (top + bajo) / 2, z, cierre);
+    }
     // Columnas de madera: en las esquinas de la losa y una a media orilla en los lados largos
     const pull = (q, d) => { const L = Math.hypot(cen[0] - q[0], cen[1] - q[1]); return [q[0] + (cen[0] - q[0]) / L * d, q[1] + (cen[1] - q[1]) / L * d]; };
     const posts = poly.map(q => pull(q, 0.24));
@@ -2115,7 +2350,7 @@
         const [x, z] = at(L / 2);
         addBox(L, t, w, wood, x, losaY + h, z, losaRoof).rotation.y = yaw;
       });
-      const nb = Math.max(1, Math.round(L / 0.17));
+      const nb = Math.max(1, Math.round(L / 0.135))   // menos de 10 cm libres entre barrotes;
       for (let i = 1; i < nb; i++) {
         const [x, z] = at(L * i / nb);
         addBox(0.04, TECHO.rail - 0.12, 0.04, woodD, x, losaY + (TECHO.rail - 0.12) / 2 + 0.02, z, losaRoof).rotation.y = yaw;
@@ -2244,6 +2479,7 @@
     const luz = cielo.sol.g * Math.max(0, dirSol.y) * (1 - 0.93 * rainK) + cielo.cenit.g * 3.2 + 0.02;
     expoHora = 0.82 * Math.pow(9 / Math.max(luz, 0.35), 0.62) * (1 - 0.45 * rainK) * (1 - 0.42 * smooth(0.42, 0.1, s) * (1 - night));
     M.glass.opacity = 0.16; M.bulb.emissiveIntensity = night * 2.2;
+    ledM.emissiveIntensity = 0.7 + night * 0.9; fondoM.emissiveIntensity = 0.22 + night * 0.4;   // luz de los armarios
     nbGlass.emissiveIntensity = night * 0.55;
     // Cada luz sigue la hora, salvo que en el juego la hayan prendido o apagado en su apagador (userData.on)
     roomLights.forEach(L => {
@@ -2334,7 +2570,7 @@
   const zAt = x => cross(0, x), xrW = LOT[0][0] - 0.01;                      // xrW: sobre la colindancia derecha
   addLabel('dim', 'Boquete a nivel de calle', new V3(boqMid[0], 0.06, boqMid[1])).grp = boqDims;
   // Corrida hacia la calle, para que no se encime con la del boquete, que va en el centro del piso de abajo
-  addLabel('dim', `Losa · ${LOSA.clear.toFixed(2)} m libres`,
+  addLabel('dim', `Cochera para 2 · entradas de 2.60 m · ${LOSA.clear.toFixed(2)} m libres`,
     new V3(losaMid[0] + cn[0] * 1.5, losaY + 0.06, losaMid[1] + cn[1] * 1.5)).grp = losaDims;
   // Borra las medidas de un grupo, con sus etiquetas, para volver a dibujarlas
   const clearDims = g => {
@@ -2544,12 +2780,13 @@
   // Muebles: veta de madera en los dos tonos de madera (cada 1 m, como los marcos) y relieve de tela en sillones, cojines,
   // ropa de cama y alfombra. Las plantas de adentro llevan las mismas hojitas que los árboles
   charTextures();
-  [COL.woodD, COL.woodL].forEach(c => { const m = matCache[c]; if (m) { m.map = T_wood; m.setValues({ roughness: .6, ...BARNIZ }); } });
-  [[COL.cab, LACA], [COL.white, { clearcoat: .5, clearcoatRoughness: .1, roughness: .4 }], [COL.top, { clearcoat: .8, clearcoatRoughness: .08, roughness: .45 }],
+  [COL.woodD, COL.woodL, NOGAL].forEach(c => { const m = matCache[c]; if (m) { m.map = T_wood; m.setValues({ roughness: .6, ...BARNIZ }); } });
+  [[COL.cab, LACA], [CREMA, LACA], [COL.white, { clearcoat: .5, clearcoatRoughness: .1, roughness: .4 }], [COL.top, { clearcoat: .8, clearcoatRoughness: .08, roughness: .45 }],
    [COL.steel, { metalness: .75, roughness: .36 }], [COL.sink, { metalness: .8, roughness: .3 }]].forEach(([c, o]) => { if (matCache[c]) matCache[c].setValues(o); });
   curtainM.setValues(TELA(0xEDE3D2));
+  ropaM.normalMap = FABRIC_N; ropaM.normalScale.set(.5, .5); ropaM.setValues(TELA(0xCFC6BA));
   [M.ext, M.int, M.col, M.concrete].forEach(m => { m.diffuseRoughness = .6; });
-  [COL.linen, COL.sage, COL.clay, COL.pillow, COL.sofa, COL.sofaL, COL.but, COL.butL, COL.rug].forEach(c => {
+  [MIMBRE, FELTRO, COL.linen, COL.sage, COL.clay, COL.pillow, COL.sofa, COL.sofaL, COL.but, COL.butL, COL.rug].forEach(c => {
     const m = matCache[c]; if (m) { m.normalMap = FABRIC_N; m.normalScale.set(.5, .5); m.setValues({ roughness: .9, ...TELA(c) }); }
   });
   {
@@ -2632,20 +2869,23 @@
   /* Mover la casa dentro del lote (cuadro Mover casa). Corre y gira la casa, el techo, los muebles, sus medidas y la piedrilla del
      frente; las gradas del patio a la losa se corren solo de lado. front: metros hacia el fondo, negativo hacia la calle; side:
      metros hacia la izquierda, separándose del vecino de la derecha; turn: radianes sobre el centro de la casa. La casa se topa
-     donde el filo de afuera del techo llegaría a una línea del lote o al corte del fondo, y por delante en el muro del boquete o,
-     sin boquete, en el borde del talud. houseYaw es el giro de hoy: lo necesitan las etiquetas y las vistas, que no cuelgan de
+     donde el filo de afuera del techo llegaría a una línea del lote o al corte del fondo, y por delante en TOPE, que guarda
+     el espacio de la cochera. houseYaw es el giro de hoy: lo necesitan las etiquetas y las vistas, que no cuelgan de
      ningún grupo de la casa */
   const MOVE = { front: 0, side: 0, turn: 0 }, houseOff = new V3(), UPY = new V3(0, 1, 0);
   let houseYaw = 0;
   const toHouse = v => v.applyAxisAngle(UPY, houseYaw).add(houseOff);         // un punto del modelo, donde quedó la casa
   const RX = W / 2 + OVS + 0.05, RZ = D / 2 + OVF;                            // medio ancho y medio fondo del filo del techo
   const moveVec = (f, s) => [bu[0] * f - bw[0] * s, bu[1] * f - bw[1] * s];
+  // Tope de adelante (pedido de la dueña, 2026-12-29): la cochera conserva sus 5.00 m de fondo y entre su muro y la casa quedan al menos
+  // 0.90 m, tres gradas de 0.30. Vale también con la capa Boquete apagada, para no poner la casa donde después no cabría la cochera
+  const TOPE = BOQ.depth + BOQ.wall + 0.9 - (OVF - 0.08);
   const fitsAt = (f, s, t) => {
     const [dx, dz] = moveVec(f, s), c = Math.cos(t), sn = Math.sin(t);
     return [[-RX, -RZ], [RX, -RZ], [-RX, RZ], [RX, RZ]].every(([x, z]) => {
       const px = x * c + z * sn + dx, pz = -x * sn + z * c + dz;              // la esquina del techo, girada y corrida
       if (wOf(px, pz) > 0 || eOf(px, pz) > 0 || sBack(px, pz) > -0.2) return false;
-      return state.boq ? vOf(px, pz) >= BOQ.depth + BOQ.wall : sIn(px, pz) >= GROUND.talud;
+      return vOf(px, pz) >= TOPE;
     });
   };
   // Se acerca lo más que puede a (f, s, t) sin salirse, partiendo de donde está la casa (o del sitio original, si ahí ya no cabe)
@@ -4189,6 +4429,7 @@
     const low = gradaFloor(p) !== null || (inStreet(p) && !(state.boq && state.techo)) || inGarage(p);
     if (state.boq ? vOf(p.x, p.z) < BOQ.depth + BOQ.wall + r && losaFloor(x, y, p) === null && !low : sIn(p.x, p.z) < GROUND.talud + r && !low) return false;
     if (state.losa && losaCols.some(([ox, oz]) => Math.hypot(p.x - ox, p.z - oz) < 0.18 + r)) return false;
+    if (state.losa && fr.h < -0.5 && Math.abs(p.x - CARRO.x) < CARRO.ancho / 2 + r && Math.abs(p.z - CARRO.z) < CARRO.largo / 2 + r) return false;   // el carro
     if (state.techo && losaPosts.some(([ox, oz]) => Math.hypot(p.x - ox, p.z - oz) < 0.08 + r)) return false;
     if (state.techo && HAM && fr.h > losaY - 0.3 && Math.hypot(p.x - HAM.x, p.z - HAM.z) < 0.42 + r) return false;   // la hamaca
     return WOBST.every(([ox, oz, or]) => Math.hypot(p.x - ox, p.z - oz) > or + r);
@@ -4422,7 +4663,7 @@
     const m = 0.12, dx = bx - ax, dy = by - ay; let best = 1;
     const check = list => {
       for (const o of list) {
-        if (o[4] !== 'wall') continue;
+        if (o[4] !== 'wall' && !(o[5] && state.furn)) continue;      // los armarios (o[5]) llegan al cielo: tampoco los pasa
         const x0 = o[0] - m, x1 = o[1] + m, y0 = o[2] - m, y1 = o[3] + m;
         if (ax > x0 && ax < x1 && ay > y0 && ay < y1) continue;
         let t0 = 0, t1 = 1;
@@ -5054,9 +5295,9 @@
   const SWITCHES = [
     { at: [4.25, 5.955], n: [0, -1], lights: [3, 4], reach: [4.25, 5.6] },
     { at: [4.25, 6.045], n: [0, 1], lights: [5], reach: [4.25, 6.45] },
-    { at: [1.85, 2.455], n: [0, -1], lights: [0], reach: [1.55, 2.28] },
+    { at: [1.85, 2.455], n: [0, -1], lights: [0], reach: [2.15, 2.2] },
     { at: [2.955, 4.3], n: [-1, 0], lights: [1], reach: [2.55, 4.45] },
-    { at: [1.925, 2.85], n: [-1, 0], lights: [2], reach: [1.7, 3.3] },
+    { at: [1.925, 2.85], n: [-1, 0], lights: [2], reach: [1.7, 3.35] },
     { at: [4.23, -0.045], n: [0, -1], lights: [6], reach: [4.23, -0.45], old: true },
   ];
   SWITCHES.forEach(sw => {
@@ -5113,8 +5354,8 @@
   const THINGS = [
     ...[4.49, 5.55].map(y => ({ d: nearPoint(4.75, y), r: 0.7, label: () => 'Sentarse', icon: () => 'sit',
       act: () => startPose({ kind: 'sit', hx: 5.4, hy: y, cx: 4.9, cy: y, seat: 0.52, face: -Math.PI / 2, look: 0.95 }) })),
-    { d: nearRect(0.96, 2.96, 0.04, 1.56), r: 0.45, label: () => 'Acostarse', icon: () => 'bed',
-      act: () => startPose({ kind: 'lie', hx: 2.64, hy: 0.8, dx: 1, dy: 0, psi: -Math.PI / 2, top: 0.53, cx: 1.95, cy: 0.8, look: 0.75 }) },
+    { d: nearRect(0.96, 2.96, 0.04, 1.2), r: 0.45, label: () => 'Acostarse', icon: () => 'bed',
+      act: () => startPose({ kind: 'lie', hx: 2.64, hy: 0.62, dx: 1, dy: 0, psi: -Math.PI / 2, top: 0.53, cx: 1.95, cy: 0.62, look: 0.75 }) },
     { d: nearRect(0.04, 2.04, 4.04, 5.56), r: 0.45, label: () => 'Acostarse', icon: () => 'bed',
       act: () => startPose({ kind: 'lie', hx: 0.36, hy: 4.8, dx: -1, dy: 0, psi: Math.PI / 2, top: 0.53, cx: 1.2, cy: 4.8, look: 0.75 }) },
     ...SWITCHES.map(sw => ({ d: nearPoint(...sw.reach), r: 0.55, label: () => sw.lights.some(lit) ? 'Apagar la luz' : 'Prender la luz',
@@ -6082,6 +6323,15 @@
     img.antes(); img.censo(); img.compilar();
     warm = true;
   }
+  /* Lo del juego, la noche y las capas apagadas se prepara después de que ya se ve la casa, de a poco y sin congelar (2026-12-29). Si
+     alguien toca Jugar antes de que termine, withKid pone su pantalla de carga y lo termina ahí */
+  function warmLater() {
+    const ts = new Set();
+    scene.traverse(o => (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'bumpMap'].forEach(k => m[k] && ts.add(m[k]))));
+    const cola = [...ts], luego = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 400 }) : f => setTimeout(f, 60);
+    const paso = () => { if (warm) return; if (cola.length) { renderer.initTexture(cola.pop()); luego(paso); } else img.compilarLuego().then(() => { warm = true; }); };
+    luego(paso);
+  }
   // Con un niño que todavía no está armado (o la primera vez que se juega), primero el aviso y después se arma y se prepara
   function withKid(who, go) {
     if (KIDS[who] && warm) { go(); return; }
@@ -6315,12 +6565,12 @@
     /* Primer cuadro: deja listos de una vez todos los materiales y las texturas, también los de las capas apagadas, las
        estrellas y la noche (warmUp, en la sección niños). Si no, se preparan la primera vez que se ven y la página se congela
        un momento: pasar a la noche por primera vez tardaba cerca de un segundo (2026-09-22). Mientras, sigue el aviso Armando la casa */
-    if (firstFrame) { img.marca(glowM, 'HALO'); warmUp(); }
+    if (firstFrame) { img.marca(glowM, 'HALO'); img.antes(); img.censo(); img.compilar(true); }
     if (fr.on) keylinStep(now);
     if (measureG.visible) measureScale();                     // la medida, del mismo grueso en pantalla de cerca y de lejos
     img.cuadro();
     if (!fr.on) updateLabels();
-    if (firstFrame) { firstFrame = false; setLoading(null); }  // ya se ve la casa
+    if (firstFrame) { firstFrame = false; setLoading(null); setTimeout(warmLater, 600); }  // ya se ve la casa
   }
   requestAnimationFrame(loop);
 })();

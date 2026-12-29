@@ -1,5 +1,7 @@
 /* Se corre DENTRO de la página de la beta (consola o navegador automatizado), donde `x` evalúa código con las variables de la
-   página. Devuelve la casa como triángulos en sus propias coordenadas: posiciones (base64 de Float32) y qué tan clara es cada cara */
+   página. Devuelve la casa como triángulos en sus propias coordenadas: posiciones (base64 de Float32) y qué tan clara es cada cara.
+   Los armarios abiertos no van (window.SIN_ARMARIOS = true antes de cargar la página): la cuadrícula de 15 cm es muy gruesa para
+   ellos y quedarían oscuros por dentro */
 (x => {
   const THREE = window.THREE, inv = x('(house.updateMatrixWorld(true), house.matrixWorld.clone().invert())'), pos = [], alb = [];
   const fuera = new Set(x('[doorD1, doorD2, DOORS[4].leaf, ...roomLights.map(l => l.userData.fx), fridgeDoor]'));   // puertas de adentro abiertas; la refri, cerrada, la hace su caja
