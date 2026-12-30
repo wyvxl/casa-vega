@@ -2760,6 +2760,7 @@
   }
   function dressUp(root, skin = [], fur = []) {
     charTextures();
+    root.traverse(o => { if (o.isMesh && !o.material.transparent) o.receiveShadow = true; });     // sin esto el sol les pega aunque estén bajo techo
     const seen = new Set();
     root.traverse(o => (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => {
       if (!m || seen.has(m) || !m.isMeshStandardMaterial || m.userData.vestido) return;
@@ -3286,48 +3287,14 @@
     out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     out.setIndex(idx); return out;
   }
-  // Mechón: un tubo por una curva, más delgado en la punta y con el color que cambia de la raíz (c0) a la punta (c1). Con
-  // flat, se aplana como una cinta acostada sobre la cabeza (más delgado hacia afuera y más ancho alrededor)
-  function lock(pts, r, c0, c1, tip = 0.45, seg = 20, rad = 6, flat = 0) {
-    const curve = new THREE.CatmullRomCurve3(pts.map(p => new V3(...p))), g = new THREE.TubeGeometry(curve, seg, r, rad, false);
-    const p = g.attributes.position, c = new V3(), v = new V3(), rd = new V3();
-    for (let i = 0; i <= seg; i++) {
-      curve.getPointAt(i / seg, c); const k = 1 - tip * i / seg;
-      rd.set(c.x, 0, c.z).normalize();
-      for (let j = 0; j <= rad; j++) {
-        const n = i * (rad + 1) + j; v.fromBufferAttribute(p, n).sub(c).multiplyScalar(k);
-        const out = v.dot(rd); v.addScaledVector(rd, -out).multiplyScalar(1 + flat * 0.8).addScaledVector(rd, out * (1 - flat)).add(c);
-        p.setXYZ(n, v.x, v.y, v.z);
-      }
-    }
-    g.computeVertexNormals();
-    return tint(g, c0, c1, n => Math.floor(n / (rad + 1)) / seg);
-  }
   // Direcciones repartidas parejo sobre una esfera (espiral de Fibonacci), para sembrar el pelo
   const sphereDirs = n => Array.from({ length: n }, (_, i) => {
     const y = 1 - 2 * (i + 0.5) / n, rad = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
     return [Math.cos(a) * rad, y, Math.sin(a) * rad];
   });
-  const hairMat = () => std({ vertexColors: true, roughness: .7, metalness: .05 });
 
-  /* Cabeza: esfera de 0.10 m, un poco angosta, con la quijada y la nuca que se cierran hacia abajo y un bulto suave en cada
-     cachete (cheek, en metros: más grande si sonríe). La cara va pintada en un lienzo de 1024 × 512 que envuelve la esfera (el
-     frente cae en u = 0.25); facePx pasa un punto de la cara, en metros, a pixeles de ese lienzo, así las cejas, los cachetes y
-     la boca quedan donde van los ojos de verdad */
-  function headGeo(cheek) {
-    const g = new THREE.SphereGeometry(0.1, 64, 44), p = g.attributes.position, v = new V3();
-    for (let i = 0; i < p.count; i++) {
-      const d = Math.min(0, p.getY(i) / 0.1), z = p.getZ(i);
-      v.set(p.getX(i) * 0.95 * (1 - 0.2 * d * d), p.getY(i) * 1.05, z * (z < 0 ? 1 - 0.22 * d * d : 1 - 0.05 * d * d));
-      [-1, 1].forEach(s => {
-        const dx = v.x - s * 0.052, dy = v.y + 0.026, dz = v.z - 0.075, k = cheek * Math.exp(-(dx * dx + dy * dy + dz * dz) / 0.0008);
-        if (k > 1e-6) v.multiplyScalar(1 + k / v.length());
-      });
-      p.setXYZ(i, v.x, v.y, v.z);
-    }
-    g.computeVertexNormals();                                   // para que los cachetes agarren luz; la costura queda bajo el pelo
-    return g;
-  }
+  // La cara va pintada en un lienzo de 1024 × 512 que envuelve la cabeza (el frente cae en u = 0.25); facePx pasa un punto de la cara,
+  // en metros, a pixeles de ese lienzo, así las cejas, los cachetes y la boca quedan donde van los ojos de verdad
   const facePx = (x, y) => {
     const xx = x / 0.95, yy = y / 1.05, z = Math.sqrt(Math.max(1e-6, 0.01 - xx * xx - yy * yy)), k = 1024 / 360 * 180 / Math.PI;
     return [256 + Math.atan2(xx, z) * k, 256 - Math.asin(Math.max(-1, Math.min(1, yy / 0.1))) * k];
@@ -3386,70 +3353,7 @@
       g.fillStyle = '#060404'; g.beginPath(); g.arc(64, 64, 25, 0, Math.PI * 2); g.fill();
     }, 90);
   }
-  /* Ojo: bola blanca, iris con su textura, dos brillos y el párpado de arriba, que es un casquete de piel con la línea de las
-     pestañas en el borde (y, si lashes, pestañas largas hacia la esquina de afuera). o: iris, skinM, lash (color), lashW,
-     lashes, open (cuánto se echa atrás el párpado, en rad). Al parpadear el párpado baja 2 rad y tapa el ojo */
   const eyeWhite = kidMat(0xF7F5F2, { roughness: .3 }), glintM = std({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .7 });
-  function kidEye(head, s, o) {
-    const g = new THREE.Group(); g.position.set(s * 0.034, 0.012, 0.086); g.rotation.y = s * 0.33; head.add(g);
-    const ball = new THREE.Group(); ball.scale.set(1.15, 0.85, 0.6); g.add(ball);
-    kidPart(new THREE.SphereGeometry(0.0165, 24, 16), eyeWhite, 0, 0, 0, ball);
-    const ig = new THREE.SphereGeometry(0.0105, 24, 16), uv = ig.attributes.uv, ip = ig.attributes.position;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + ip.getX(i) / 0.021, 0.5 + ip.getY(i) / 0.021);
-    kidPart(ig, std({ map: irisTex(o.iris), roughness: .2 }), 0, -0.0006, 0.0068, g).scale.set(1, 1, 0.42);
-    kidPart(new THREE.SphereGeometry(0.0021, 8, 6), glintM, -0.0032, 0.0036, 0.0116, g);
-    kidPart(new THREE.SphereGeometry(0.0011, 6, 5), glintM, 0.0033, -0.003, 0.0113, g);
-    // El párpado va un poco más abombado que la bola, así al cerrar tapa también el iris y los brillos, que sobresalen
-    const lidG = new THREE.Group(); lidG.scale.set(1.18, 0.88, 0.82); g.add(lidG);
-    const lid = new THREE.Group(); lid.rotation.x = o.open; lidG.add(lid);
-    const cap = 1.12, R = 0.0176, er = R * Math.sin(cap), ey = R * Math.cos(cap), lashM = kidMat(o.lash, { roughness: .6 });
-    kidPart(new THREE.SphereGeometry(R, 28, 8, 0, Math.PI * 2, 0, cap), o.skinM, 0, 0, 0, lid);
-    kidPart(new THREE.TorusGeometry(er, o.lashW, 6, 32, Math.PI), lashM, 0, ey, 0, lid).rotation.x = Math.PI / 2;
-    if (o.lashes) [0.18, 0.42, 0.68, 0.95].forEach((a, i) => {
-      const aa = s > 0 ? a : Math.PI - a, dir = new V3(Math.cos(aa), 0.9, Math.sin(aa) * 0.6).normalize();
-      const l = kidPart(new THREE.BoxGeometry(0.0011, 0.0068 - i * 0.0009, 0.0008).translate(0, 0.0034 - i * 0.00045, 0), lashM, er * Math.cos(aa), ey, er * Math.sin(aa), lid);
-      l.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir);
-    });
-    return { lid, open: o.open };
-  }
-  function kidRig(name, skin, scale) {
-    const root = new THREE.Group(); root.visible = false; root.scale.setScalar(scale); house.add(root);
-    const body = new THREE.Group(); root.add(body);
-    const head = new THREE.Group(); head.position.y = 0.985; body.add(head);
-    const skinM = kidMat(skin, { roughness: .62 });
-    const arms = [], elbows = [], legs = [], knees = [], feet = [];
-    [-1, 1].forEach(s => {
-      // Brazo: del hombro al codo 0.17, del codo a la muñeca 0.15; la mano con el pulgar hacia adelante
-      const sh = new THREE.Group(); sh.position.set(s * 0.143, 0.81, 0); sh.rotation.z = s * 0.1; body.add(sh); arms.push(sh);
-      kidPart(new THREE.SphereGeometry(0.034, 14, 10), skinM, 0, 0, 0, sh);
-      kidPart(new THREE.CylinderGeometry(0.033, 0.029, 0.17, 14), skinM, 0, -0.085, 0, sh);
-      const el = new THREE.Group(); el.position.y = -0.17; sh.add(el); elbows.push(el);
-      kidPart(new THREE.SphereGeometry(0.029, 12, 9), skinM, 0, 0, 0, el);
-      kidPart(new THREE.CylinderGeometry(0.029, 0.023, 0.15, 14), skinM, 0, -0.075, 0, el);
-      kidPart(new THREE.SphereGeometry(0.03, 14, 10), skinM, 0, -0.182, 0.004, el).scale.set(0.55, 1.15, 0.85);   // mano
-      const th = kidPart(new THREE.CylinderGeometry(0.0085, 0.0075, 0.03, 8), skinM, -s * 0.006, -0.168, 0.02, el);   // pulgar
-      th.rotation.x = 0.5;
-      // Pierna: de la cadera a la rodilla 0.235, de la rodilla al tobillo 0.235 (con la pantorrilla); el pie cuelga del tobillo
-      const hip = new THREE.Group(); hip.position.set(s * 0.062, 0.52, 0); body.add(hip); legs.push(hip);
-      kidPart(new THREE.CylinderGeometry(0.05, 0.042, 0.235, 14), skinM, 0, -0.117, 0, hip);
-      const kn = new THREE.Group(); kn.position.y = -0.235; hip.add(kn); knees.push(kn);
-      kidPart(new THREE.SphereGeometry(0.041, 12, 9), skinM, 0, 0, 0, kn);
-      kidPart(new THREE.CylinderGeometry(0.039, 0.028, 0.22, 14), skinM, 0, -0.11, 0, kn);
-      kidPart(new THREE.SphereGeometry(0.036, 12, 10), skinM, 0, -0.07, -0.008, kn).scale.set(1, 1.8, 1);          // pantorrilla
-      const ft = new THREE.Group(); ft.position.y = -0.235; kn.add(ft); feet.push(ft);
-    });
-    kidPart(new THREE.CylinderGeometry(0.037, 0.041, 0.09, 16), skinM, 0, 0.87, 0, body);                     // cuello
-    // Nariz de niño: puente bajito, punta redonda, aletas y las ventanas oscuras por debajo
-    kidPart(new THREE.SphereGeometry(0.008, 12, 10), skinM, 0, -0.003, 0.094, head).scale.set(0.85, 1.9, 0.6);
-    kidPart(new THREE.SphereGeometry(0.0098, 16, 12), skinM, 0, -0.018, 0.0955, head).scale.set(1.05, 0.85, 0.8);
-    const nostrilM = kidMat(0x5A2A20, { roughness: .9 });
-    [-1, 1].forEach(s => {
-      kidPart(new THREE.SphereGeometry(0.006, 10, 8), skinM, s * 0.0085, -0.021, 0.0895, head);
-      kidPart(new THREE.SphereGeometry(0.0021, 8, 6), nostrilM, s * 0.0048, -0.0262, 0.094, head).scale.set(1.3, 0.6, 0.8);
-    });
-    [-1, 1].forEach(s => kidPart(new THREE.SphereGeometry(0.022, 12, 10), skinM, s * 0.093, -0.008, -0.004, head).scale.set(0.45, 1, 0.7));   // orejas
-    return { name, root, body, head, arms, elbows, legs, knees, feet, skinM, eyes: [] };
-  }
   // Suela vista desde arriba: punta ancha y talón angosto, 16.6 cm. y a lo largo del pie (la punta en −y, que al acostarla queda en +Z)
   function footShape(k = 1) {
     const s = new THREE.Shape(), m = (x, y) => [x * k, y * k];
@@ -3465,44 +3369,27 @@
     const g = new THREE.ExtrudeGeometry(footShape(k), { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelSegments: 3, curveSegments: 14 });
     g.rotateX(-Math.PI / 2); g.translate(0, y0, 0.022); return g;
   };
-  // Tenis: suela blanca, capellada redondeada, puntera, cuello acolchado, lengüeta, cordones y una franja de color a los lados.
-  // El tobillo queda en y = 0 y el piso en −0.05
-  function sneaker(ft, o) {
-    kidPart(footGeo(1, 0.018, 0.003, -0.047), kidMat(o.sole, { roughness: .6 }), 0, 0, 0, ft);
-    const up = kidMat(o.upper, { roughness: .85 }), ug = footGeo(0.82, 0.02, 0.016, -0.03), p = ug.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0) p.setY(i, -0.03 + (p.getY(i) + 0.03) * (1 - 0.55 * Math.min(1, p.getZ(i) / 0.126)));
-    ug.computeVertexNormals();
-    kidPart(ug, up, 0, 0, 0, ft);
-    kidPart(new THREE.SphereGeometry(0.033, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), kidMat(o.toe || o.upper, { roughness: .8 }), 0, -0.029, 0.083, ft).scale.set(1, 0.62, 0.95);
-    kidPart(new THREE.TorusGeometry(0.032, 0.008, 8, 20), up, 0, 0.004, -0.008, ft).rotation.x = Math.PI / 2 - 0.25;   // cuello
-    const tongue = kidPart(new THREE.BoxGeometry(0.034, 0.006, 0.06), kidMat(o.panel || o.upper), 0, 0.006, 0.03, ft); tongue.rotation.x = 0.16;
-    const lace = kidMat(o.lace || 0xF3F3F0, { roughness: .7 });
-    [0.018, 0.036, 0.054].forEach(z => { const l = kidPart(new THREE.BoxGeometry(0.036, 0.004, 0.006), lace, 0, 0.0095 - 0.0016 - z * 0.157, z, ft); l.rotation.x = 0.16; });
-    if (o.accent) [-1, 1].forEach(s => {
-      const a = kidPart(new THREE.BoxGeometry(0.003, 0.01, 0.07), kidMat(o.accent), s * 0.033, -0.022, 0.03, ft); a.rotation.x = -0.28;
-    });
-  }
-
-  /* Franco, esculpido de nuevo (2026-12-29) con beta/cuerpo.js y sus dos fotos: 1.10 m, cabeza grande y cachetona, frente alta,
-     labios llenos, ojos café muy oscuro, pelo castaño de rulos finos con volumen a los lados y puntas cobrizas, y las orejas que se
-     asoman; cuerpo macizo con pancita. Camiseta negra con la carita feliz al lado izquierdo del pecho, pantaloneta frambuesa con el
-     ruedo deshilachado y tenis grises de suela blanca con detalles azules. La ropa y la piel son de una sola pieza y doblan con los
-     huesos; los huesos se llaman igual que en los demás niños, así que las poses del juego sirven tal cual */
-  function makeFranco() {
-    const Tz = TALLER(THREE), { ss, une, resta, cono, elip, curva, red, poda, tubo, geometria, amarra } = Tz, PIEL = '#ECC3A4', FINO = matchMedia('(pointer: coarse)').matches ? 1.3 : 1;   // en el teléfono, mallas un poco más gruesas
+  /* Los cuatro personajes salen del mismo molde (2026-12-29), con beta/cuerpo.js: esculpe arma los huesos —con los mismos nombres que
+     usan las poses del juego—, la piel de una sola pieza con manos y orejas, la cabeza con sus rasgos y los ojos, y devuelve en kit
+     las herramientas para vestirlos (camisa, pantalon, falda, tenis, correa, pelo). o: nombre, piel, escala, cabeza (tamaño),
+     hombro, cadera (medio ancho), brazo (largo), grueso y muslo (metros de más), nariz, labio, cachete, adulta, iris, abre (párpado) */
+  function esculpe(o) {
+    o = Object.assign({ escala: 1, cabeza: 1.14, cabezaY: 1.0, hombro: 0.108, hombroY: 0.8, cadera: 0.062, brazo: 1, grueso: 0, muslo: 0, cuello: 0.041, medias: true, armOut: 0.17, rubor: 'rgba(232,120,104,.2)' }, o);
+    const Tz = TALLER(THREE), { ss, une, resta, cono, elip, curva, red, poda, tubo, geometria, amarra } = Tz, PIEL = o.piel, FINO = matchMedia('(pointer: coarse)').matches ? 1.3 : 1;   // en el teléfono, mallas un poco más gruesas
     charTextures();
     const grupo = (padre, x, y, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); padre.add(g); return g; };
-    const root = new THREE.Group(); root.visible = false; house.add(root);
-    const body = grupo(root, 0, 0), PT = 0.56, torso = grupo(body, 0, PT), head = grupo(torso, 0, 1.0 - PT); head.scale.setScalar(1.14);
-    const HX = 0.108, HY = 0.8, arms = [], elbows = [], hands = [], legs = [], knees = [], feet = [];
+    const root = new THREE.Group(); root.visible = false; root.scale.setScalar(o.escala); house.add(root);
+    const body = grupo(root, 0, 0), PT = 0.56, torso = grupo(body, 0, PT), head = grupo(torso, 0, o.cabezaY - PT); if (Array.isArray(o.cabeza)) head.scale.set(...o.cabeza); else head.scale.setScalar(o.cabeza);
+    const HX = o.hombro, HY = o.hombroY, DY = HY - 0.8, CX = o.cadera, EB = o.brazo, arms = [], elbows = [], hands = [], legs = [], knees = [], feet = [];
     [-1, 1].forEach(s => {
       arms.push(grupo(torso, s * HX, HY - PT)); elbows.push(grupo(arms.at(-1), 0, -0.17)); hands.push(grupo(elbows.at(-1), 0, -0.15));
-      legs.push(grupo(body, s * 0.062, 0.52)); knees.push(grupo(legs.at(-1), 0, -0.235)); feet.push(grupo(knees.at(-1), 0, -0.235));
+      legs.push(grupo(body, s * CX, 0.52)); knees.push(grupo(legs.at(-1), 0, -0.235)); feet.push(grupo(knees.at(-1), 0, -0.235));
     });
     /* Piel: un barniz muy tenue (la grasita natural) y una pelusa rosada en los bordes, que es como se ve la luz al entrar en la piel */
+    arms.forEach(a => a.scale.setScalar(EB));
     const piel = o => kidMat(0xffffff, Object.assign({ roughness: .55, sheen: .35, sheenColor: new THREE.Color(0xE07A5A), sheenRoughness: .45, specularIntensity: .7 }, o));
     const skinM = piel({ color: new THREE.Color(PIEL) });
-    const franco = { name: 'Franco', root, body, torso, head, arms, elbows, hands, legs, knees, feet, skinM, eyes: [], fino: true, armOut: 0.17 };
+    const kid = { name: o.nombre, root, body, torso, head, arms, elbows, hands, legs, knees, feet, skinM, eyes: [], fino: true, armOut: o.armOut };
     const pasos = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
 
     // Brazo con antebrazo redondito y mano de cinco dedos, medio cerrada como cuelga una mano floja. s = 1, el izquierdo
@@ -3510,6 +3397,7 @@
     const brazo = (x, y, z) => {
       let d = une(cono(x, y, z, 0, 0, 0, 0, -0.17, 0, 0.032, 0.0275), cono(x, y, z, 0, -0.17, 0, 0, -0.325, 0.002, 0.0275, 0.0178), 0.02);
       d = une(d, elip(x, y + 0.212, z, 0.029, 0.05, 0.03), 0.02);
+      d -= o.grueso * ss(-0.33, -0.2, y) - (o.hundido || 0) * ss(-0.115, -0.06, y);
       if (y > -0.29) return d;
       let p = elip(x, y + 0.349, z - 0.001, 0.0135, 0.032, 0.0255), q = 1;
       dedos.forEach(([dz, l, r]) => {
@@ -3530,18 +3418,18 @@
     const pierna = (x, y, z) => {
       let d = une(cono(x, y, z, 0, 0, 0, 0, -0.235, 0.002, 0.053, 0.037), cono(x, y, z, 0, -0.235, 0.002, 0, -0.47, -0.006, 0.036, 0.0245), 0.03);
       d = une(d, elip(x, y + 0.305, z + 0.01, 0.036, 0.062, 0.036), 0.025);
-      return une(d, elip(x, y + 0.232, z - 0.022, 0.02, 0.022, 0.017), 0.015);
+      return une(d, elip(x, y + 0.232, z - 0.022, 0.02, 0.022, 0.017), 0.015) - o.muslo * ss(-0.47, -0.3, y);
     };
     const pesoPierna = (x, y) => { const c = ss(-0.2, -0.27, y), m = ss(-0.452, -0.476, y); return [[0, 1 - c], [1, c * (1 - m)], [2, c * m]]; };
     const media = new THREE.Color(0xE9E8E3), mediaM = kidMat(media, { roughness: .95 });
     [0, 1].forEach(i => {
       const H = [legs[i], knees[i], feet[i]];
       amarra(legs[i], geometria(tubo(pierna, pasos(-0.03, -0.462, 28), 22), { pesos: pesoPierna }), skinM, H);
-      amarra(legs[i], geometria(tubo((x, y, z) => pierna(x, y, z) - 0.0035 - 0.0012 * Math.cos(y * 900), pasos(-0.428, -0.482, 14), 22), { pesos: pesoPierna }), mediaM, H);
+      if (o.medias) amarra(legs[i], geometria(tubo((x, y, z) => pierna(x, y, z) - 0.0035 - 0.0012 * Math.cos(y * 900), pasos(-0.428, -0.482, 14), 22), { pesos: pesoPierna }), mediaM, H);
     });
     // Cuello y pecho, que se asoman por el escote
-    const cuello = (x, y, z) => une(cono(x, y, z, 0, 0.82, -0.008, 0, 0.96, -0.002, 0.041, 0.037), elip(x, y - 0.79, z, 0.09, 0.07, 0.056), 0.045);
-    amarra(body, geometria(tubo(cuello, pasos(0.80, 0.945, 14), 28), { pesos: (x, y) => { const h = ss(0.86, 0.94, y); return [[0, 1 - h], [1, h]]; } }), skinM, [torso, head]);
+    const cuello = (x, y, z) => une(cono(x, y, z, 0, 0.82 + DY, -0.008, 0, 0.96 + DY, -0.002, o.cuello, o.cuello * .9), elip(x, y - 0.79 - DY, z, 0.09, 0.07, 0.056), 0.045);
+    if (!o.escotado) amarra(body, geometria(tubo(cuello, pasos(0.80, 0.945, 14), 28), { pesos: (x, y) => { const h = ss(0.86, 0.94, y); return [[0, 1 - h], [1, h]]; } }), skinM, [torso, head]);
 
     /* Cabeza en una sola pieza: la malla se aprieta en la cara, donde están la nariz, las aletas, las cuencas, los labios y la
        barbilla, y los rasgos solo mueven los puntos hacia adelante, así la cara pintada (facePx) sigue calzando */
@@ -3551,18 +3439,23 @@
         const a = i / nu * 2 - 1, b = j / nv * 2 - 1, fi = Math.PI * a * (0.36 + 0.64 * a * a), la = Math.PI / 2 * Math.max(-1, Math.min(1, -0.12 + 0.12 * b * b + b * (0.6 + 0.4 * b * b)));
         const dx = Math.sin(fi) * Math.cos(la), dy = Math.sin(la), dz = Math.cos(fi) * Math.cos(la), d = Math.min(0, dy);
         let x = dx * 0.095 * (1 - 0.13 * d * d), y = dy * 0.105, z = dz * 0.1 * (dz < 0 ? 1 - 0.22 * d * d : 1 - 0.04 * d * d);
-        [-1, 1].forEach(s => { const ex = x - s * 0.05, ey = y + 0.032, ez = z - 0.072, k = 0.0085 * Math.exp(-(ex * ex + ey * ey + ez * ez) / 0.0011), l = Math.hypot(x, y, z); x *= 1 + k / l; y *= 1 + k * 0.5 / l; z *= 1 + k / l; });
+        [-1, 1].forEach(s => { const ex = x - s * 0.05, ey = y + 0.032, ez = z - 0.072, k = (o.cachete || 0.0085) * Math.exp(-(ex * ex + ey * ey + ez * ez) / 0.0011), l = Math.hypot(x, y, z); x *= 1 + k / l; y *= 1 + k * 0.5 / l; z *= 1 + k / l; });
         if (dz > 0) {
-          const ax = Math.abs(x), f = ss(0.02, 0.07, z);
+          const ax = Math.abs(x), f = ss(0.02, 0.07, z), an = o.nariz || 1, la2 = o.labio == null ? 1 : o.labio;
           let q = -0.0045 * Math.exp(-((ax - 0.034) ** 2) / 0.0003 - ((y - 0.013) ** 2) / 0.00013);                        // cuencas
           q += 0.0022 * Math.exp(-((ax - 0.034) ** 2) / 0.0005 - ((y - 0.036) ** 2) / 0.00006);                             // arco de las cejas
-          q += 0.0065 * Math.exp(-((x / 0.0085) ** 2)) * ss(0.026, -0.012, y) * ss(-0.03, -0.016, y);                       // puente
-          q += 0.0098 * Math.exp(-((x / 0.0122) ** 2) - ((y + 0.0165) / (y < -0.0165 ? 0.0066 : 0.0105)) ** 2);             // punta redonda
-          q += 0.0072 * Math.exp(-(((ax - 0.0122) / 0.0056) ** 2) - ((y + 0.0195) / 0.0058) ** 2);                          // aletas
+          q += 0.0065 * Math.exp(-((x / (0.0085 * an)) ** 2)) * ss(0.026, -0.012, y) * ss(-0.03, -0.016, y);                       // puente
+          q += 0.0098 * (0.5 + 0.5 * an) * Math.exp(-((x / (0.0122 * an)) ** 2) - ((y + 0.0165) / (y < -0.0165 ? 0.0066 : 0.0105)) ** 2);             // punta redonda
+          q += 0.0072 * Math.exp(-(((ax - 0.0122 * an) / (0.0056 * an)) ** 2) - ((y + 0.0195) / 0.0058) ** 2);                          // aletas
           q -= 0.0012 * Math.exp(-((x / 0.0035) ** 2) - ((y + 0.034) / 0.005) ** 2);                                        // surco
-          q += 0.003 * Math.exp(-((x / 0.0215) ** 4) - ((y + 0.0415) / 0.0048) ** 2) + 0.0038 * Math.exp(-((x / 0.019) ** 4) - ((y + 0.0525) / 0.005) ** 2);   // labios
-          q -= 0.0026 * Math.exp(-((x / 0.0235) ** 4) - ((y + 0.0466) / 0.0021) ** 2);                                      // la línea de la boca
+          q += 0.003 * la2 * Math.exp(-((x / 0.0215) ** 4) - ((y + 0.0415) / 0.0048) ** 2) + 0.0038 * la2 * Math.exp(-((x / 0.019) ** 4) - ((y + 0.0525) / 0.005) ** 2);   // labios
+          q -= 0.0026 * la2 * Math.exp(-((x / 0.0235) ** 4) - ((y + 0.0466) / 0.0021) ** 2);                                      // la línea de la boca
           q -= 0.0025 * G(x, y + 0.0635, 0.012); q += 0.004 * G(x, y + 0.079, 0.019);                                       // bajo el labio y barbilla
+          if (o.adulta) {                                                                                                 // ceño, surcos de la risa y cachetes caídos
+            q += 0.0028 * Math.exp(-((ax - 0.03) ** 2) / 0.0007 - ((y - 0.034) ** 2) / 0.00007);
+            q -= 0.0032 * Math.exp(-(((ax - 0.026 - (-0.03 - y) * 0.25) / 0.0042) ** 2)) * ss(-0.012, -0.024, y) * ss(-0.068, -0.052, y);
+            q += 0.0045 * Math.exp(-(((ax - 0.045) / 0.017) ** 2) - ((y + 0.056) / 0.018) ** 2) - 0.002 * Math.exp(-(((ax - 0.036) / 0.014) ** 2) - ((y + 0.007) / 0.005) ** 2);
+          }
           z += q * f;
         }
         P.push(x, y, z); U.push(0.25 + fi / (2 * Math.PI), 0.5 + la / Math.PI);
@@ -3570,16 +3463,220 @@
       }
       g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
     }
-    // La cara en tres ánimos (express), pintada al doble de fina en la computadora
-    const face = mood => faceTex(PIEL, 'rgba(232,120,104,.2)', (g, soft) => {
-      const up = mood === 'sorpresa' ? 0.006 : mood === 'feliz' ? 0.002 : 0, r = rng(12);
-      for (let i = 0; i < 2600; i++) { g.fillStyle = r() < .5 ? 'rgba(205,115,90,.022)' : 'rgba(255,235,215,.03)'; g.beginPath(); g.arc(r() * 512, 90 + r() * 330, 1 + r() * 5, 0, 6.3); g.fill(); }   // tono parejo pero no plano
-      [-1, 1].forEach(s => {
-        brow(g, s, 0.036, 0.042 + up, 46, mood === 'sorpresa' ? 10 : 7, '#7A4E33', 3.4, 21);
-        const [ax, ay] = facePx(s * 0.0062, -0.0268); g.fillStyle = 'rgba(88,34,26,.8)'; g.beginPath(); g.ellipse(ax, ay, 5.6, 2.6, s * -0.3, 0, 6.3); g.fill();   // ventanas de la nariz
-        const [ox, oy] = facePx(s * 0.0185, -0.021); soft(ox, oy, 9, 'rgba(120,55,40,.16)');
-      });
-      const [nx, ny] = facePx(0, -0.014); soft(nx, ny, 17, 'rgba(225,105,90,.2)');
+    /* La cara, un lienzo por ánimo (express), pintado al doble de fino en la computadora. pinta(ánimo, g, soft) pone cejas y boca */
+    const caras = (animos, pinta) => {
+      const uno = mood => faceTex(PIEL, o.rubor, (g, soft) => {
+        const r = rng(12), n = parseInt(PIEL.slice(1), 16), osc = k => [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * k)).join();
+        for (let i = 0; i < 2600; i++) { g.fillStyle = r() < .5 ? `rgba(${osc(.78)},.03)` : 'rgba(255,235,215,.03)'; g.beginPath(); g.arc(r() * 512, 90 + r() * 330, 1 + r() * 5, 0, 6.3); g.fill(); }   // tono parejo pero no plano
+        [-1, 1].forEach(s => {
+          const an = o.nariz || 1, [ax, ay] = facePx(s * 0.0062 * an, -0.0268); g.fillStyle = `rgba(${osc(.36)},.8)`; g.beginPath(); g.ellipse(ax, ay, 5.6 * an, 2.6, s * -0.3, 0, 6.3); g.fill();   // ventanas de la nariz
+          const [ox, oy] = facePx(s * 0.0185 * an, -0.021); soft(ox, oy, 9, 'rgba(120,55,40,.16)');
+        });
+        const [nx, ny] = facePx(0, -0.014); soft(nx, ny, 17, 'rgba(225,105,90,.16)');
+        pinta(mood, g, soft);
+      }, matchMedia('(pointer: coarse)').matches ? 1 : 2);
+      kid.faces = Object.fromEntries(animos.map(a => [a, uno(a)]));
+      kid.faceMat = piel({ map: kid.faces.normal }); kid.mood = 'normal';
+      kidPart(cabeza(), kid.faceMat, 0, 0, 0, head);
+    };
+    // Orejas con su borde y el hueco
+    const K0 = o.oreja || 1;
+    [-1, 1].forEach(s => {
+      const f = (x, y, z) => { const o = elip(x, y, z, 0.0075, 0.0225, 0.0145), q = resta(o, elip(x - 0.0085, y - 0.003, z - 0.001, 0.0075, 0.0135, 0.0085), 0.004); return une(q, elip(x - 0.001, y + 0.0165, z - 0.003, 0.005, 0.0065, 0.006), 0.005); };
+      const o = kidPart(geometria(red((x, y, z) => f(x * s, y, z), [-0.014, -0.029, -0.021], [0.014, 0.029, 0.021], 0.0026)), skinM, s * 0.095, -0.012, -0.004, head); o.rotation.set(-0.12, s * -0.38, 0); o.scale.setScalar(K0);
+    });
+    /* Ojos: bola con sombra arriba (la del párpado) y húmeda, iris con córnea barnizada, y dos párpados. mira mueve el iris */
+    const bolaM = std({ color: 0xffffff, vertexColors: true, roughness: .18, clearcoat: .6, clearcoatRoughness: .08 }), irisM = std({ map: irisTex(o.iris || 0x3E2414), roughness: .3, clearcoat: 1, clearcoatRoughness: .02 }), lineaM = kidMat(o.pestana || 0x2A1811, { roughness: .6 }), humedaM = kidMat(0xD98F82, { roughness: .25 });
+    kid.eyes = [-1, 1].map(s => {
+      const g = grupo(head, s * 0.0345, 0.012, 0.0845); g.rotation.y = s * 0.3; g.scale.setScalar(1.06 * (o.ojo || 1));
+      const bola = grupo(g, 0, 0); bola.scale.set(1.18, 0.95, 0.62);
+      const eg = new THREE.SphereGeometry(0.0165, 28, 20), ep = eg.attributes.position;
+      kidPart(tint(eg, 0xF4F0EC, 0xB9A59C, i => ss(0.2, 0.75, ep.getY(i) / 0.0165) * .9 + ss(0.55, 1, Math.abs(ep.getX(i)) / 0.0165) * .35), bolaM, 0, 0, 0, bola);
+      const mira = grupo(g, 0, 0), ig = new THREE.SphereGeometry(0.012, 28, 18), uv = ig.attributes.uv, ip = ig.attributes.position;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + ip.getX(i) / 0.024, 0.5 + ip.getY(i) / 0.024);
+      kidPart(ig, irisM, 0, -0.0006, 0.0072, mira).scale.z = 0.4;
+      kidPart(new THREE.SphereGeometry(0.0017, 8, 6), glintM, -0.0034, 0.0042, 0.0112, g);
+      const cap = 1.12, R = 0.0178, er = R * Math.sin(cap), ey = R * Math.cos(cap), pg = grupo(g, 0, 0); pg.scale.set(1.22, 0.98, 0.84);
+      const lid = grupo(pg, 0, 0), open = o.abre || -0.54; lid.rotation.x = open;
+      kidPart(new THREE.SphereGeometry(R, 32, 10, 0, Math.PI * 2, 0, cap), skinM, 0, 0, 0, lid);
+      kidPart(new THREE.TorusGeometry(er, o.linea || 0.0011, 6, 32, Math.PI), lineaM, 0, ey, 0, lid).rotation.x = Math.PI / 2;
+      const pest = [];                                                                      // pestañas cortas, más largas hacia afuera
+      for (let i = 0; i < 11; i++) { const k = i / 10, a = 0.35 + k * 2.45, aa = s > 0 ? Math.PI - a : a, l = (0.0034 + 0.0026 * (1 - Math.abs(k - 0.75))) * (o.largas || 1), d = new V3(Math.cos(aa) * .8, 0.75, Math.sin(aa)).normalize();
+        pest.push(tint(new THREE.ConeGeometry(0.0005 * Math.min(1.5, o.largas || 1), l, 4).translate(0, l / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(er * Math.cos(aa), ey, er * Math.sin(aa)), o.pestana || 0x2A1811)); }
+      kidPart(mergeGeo(pest), lineaM, 0, 0, 0, lid);
+      const bajo = grupo(pg, 0, 0); bajo.rotation.x = 0.62;
+      kidPart(new THREE.SphereGeometry(R * .985, 28, 8, 0, Math.PI * 2, Math.PI - cap, cap), skinM, 0, 0, 0, bajo);
+      kidPart(new THREE.TorusGeometry(er * .985, 0.0007, 5, 28, Math.PI), humedaM, 0, -ey * .985, 0, bajo).rotation.x = Math.PI / 2;
+      return { lid, open, bajo, abajo: 0.62, mira };
+    });
+
+    // Telas: punto de camiseta y gabardina, con la trama a su tamaño (uv1, una vuelta cada 10 cm)
+    const trama = (rep, dib, k) => { const t = bumpTex(128, rep, dib, k); t.channel = 1; return t; };
+    const punto = trama(5, (g, S) => { for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 8) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 1, y); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y); g.stroke(); } }, 1.4);
+    const sarga = trama(6, (g, S) => { g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 3; for (let i = -S; i < S; i += 8) { g.beginPath(); g.moveTo(i, S); g.lineTo(i + S, 0); g.stroke(); } }, 1.6);
+    const tela = (n, k, o) => kidMat(0xffffff, Object.assign({ normalMap: n, normalScale: new THREE.Vector2(k, k), roughness: .9, sheen: .3, sheenRoughness: .6 }, o));
+
+    /* Torso con mangas. o: largo (de la manga), r0 y r1 (anchos), hol (holgura), ruedo (altura), cuelloR (radio del escote).
+       Se esculpe con los brazos abiertos (AB) para que la axila quede limpia, y se amarra en esa postura */
+    const AB = 0.72, sA = Math.sin(AB), cA = Math.cos(AB), fuera = body, codoT = 0.17 * EB;
+    const perfil = curva([[0.46, 0.136], [0.53, 0.131], [0.6, 0.127], [0.68, 0.121], [0.75, 0.113], [0.8, 0.104], [0.84, 0.092]]);
+    function camisa(o) {
+      o = Object.assign({ perfil, plano: 0.76, bulto: () => 0, hol: 0, h: 0.0095, dobla: 1 }, o);
+      const manga = (x, y, z) => { const ax = Math.abs(x) - HX, t = ax * sA - (y - HY) * cA, q = Math.max(0, Math.min(o.largo, t)), r = o.r0 + (o.r1 - o.r0) * q / o.largo;
+        return [Math.hypot(ax - sA * q, y - HY + cA * q, z) - r, t]; };
+      const col = (x, y, z) => { const zz = z - 0.008 * Math.exp(-(((y - 0.6) / 0.08) ** 2)); return Math.max((Math.hypot(x, zz / o.plano) - o.perfil(y) - o.hol - o.bulto(Math.atan2(x, zz), y)) * 0.82, y - 0.838 - DY); };
+      const pliegues = (x, y, z) => {
+        const a = Math.atan2(x, z);
+        return 0.0024 * Math.exp(-(((y - 0.545) / 0.045) ** 2)) * Math.sin(y * 170 + 2.4 * Math.sin(a * 2 + 1) + x * 25) + 0.0022 * ss(0.64, 0.48, y) * Math.sin(a * 6 + y * 14 + 1.3 * Math.sin(a * 2.3)) +
+          0.0014 * ss(0.62, 0.72, y) * Math.exp(-(((Math.abs(x) - 0.085) / 0.03) ** 2)) * Math.sin((y + Math.abs(x) * 1.6) * 190);
+      };
+      const f = (x, y, z) => {
+        const [m, t] = manga(x, y, z), ax = Math.abs(x), c = col(x, y, z);
+        let d = une(c, cono(ax, y, z, 0.03, 0.822 + DY, -0.004, HX - 0.004, HY + 0.006, 0, o.clav || 0.037 + o.hol, o.clav || 0.037 + o.hol), 0.03);
+        if (Math.min(d, m) > 0.03 || Math.min(d, m) < -0.04) return Math.min(d, m);
+        d = une(d, Math.max(m + 0.0016 * Math.sin(t * 130 + z * 60) * ss(0, 0.05, t) + (o.codo ? 0.003 * Math.exp(-(((t - codoT) / 0.04) ** 2)) * Math.sin(t * 210 + x * 40) : 0), t - o.largo), 0.028) + pliegues(x, y, z) * o.dobla;
+        if (o.piel) return Math.max(une(d, cono(x, y, z, 0, 0.82 + DY, -0.008, 0, 0.96 + DY, -0.002, o.cuelloP, o.cuelloP * .9), 0.045), o.ruedo - y);
+        const ruedo = o.ruedo + (o.curva == null ? 0.007 : o.curva) * Math.cos(Math.atan2(x, z) * 2);                      // un poco más larga adelante y atrás
+        d = Math.max(d, ruedo - y);
+        d = resta(d, Math.max(c + (o.pared || 0.016), y - ruedo - 0.035), 0.004);                          // hueca en el ruedo
+        if (!o.sisa) d = resta(d, Math.max(m + (o.pared || 0.015), o.largo - 0.03 - t), 0.004);                         // y en la boca de las mangas
+        if (o.pico) d = resta(d, Math.max(ax * 0.88 - (y - o.pico) * (o.abreV || 0.62), -z), 0.004);          // el escote en V
+        if (o.sisa) d = resta(resta(d, Math.hypot(ax - HX - 0.016, (y - HY + 0.012) * .8, z) - o.sisa, 0.006), elip(x, y - 0.868, z - 0.055, 0.053, 0.078, 0.1), 0.006);   // sin mangas: sisas y escote redondo
+        return resta(d, Math.max(Math.hypot(x, (z - 0.004) / 0.92) - o.cuelloR, 0.825 + DY - y), 0.004);
+      };
+      const pesos = (x, y, z) => {
+        const [m, t] = manga(x, y, z), i = x < 0 ? 0 : 1, b = ss(0.022, -0.016, m - col(x, y, z)) * ss(-0.025, 0.04, t), c = o.codo ? ss(codoT - 0.03, codoT + 0.03, t) : 0;
+        const tr = ss(0.5, 0.63, y), h = 0.4 * ss(0.56, 0.46, y), l = ss(-0.03, 0.03, x), k = o.piel ? ss(0.86 + DY, 0.94 + DY, y) : 0;
+        if (k) return [[1, 1 - k], [8, k]];
+        return [[2 + i, b * (1 - c)], [4 + i, b * c], [1, (1 - b) * tr], [0, (1 - b) * (1 - tr) * (1 - h)], [6, (1 - b) * (1 - tr) * h * (1 - l)], [7, (1 - b) * (1 - tr) * h * l]];
+      };
+      const zm = o.fondo || 0.135, xm = Math.max(0.15, HX + o.largo * sA + 0.05) + (o.fondo ? 0.03 : 0), g = geometria(red(f, [-xm, o.ruedo - 0.02, 0.01 - zm], [xm, (o.piel ? 0.95 : 0.885) + DY, zm], o.h * FINO), { pesos,
+        clase: (c, x) => c < 2 && Math.abs(x) < 0.135 ? c : c < 2 ? 4 : c, uv: o.uv || ((c, x, y, z) => [c === 0 ? 0.25 + x / 0.84 : 0.75 + (c === 2 ? z : x) / 1.8, (y - 0.46) / 0.42]) });
+      arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * AB; });
+      const p = amarra(fuera, g, o.mat, [body, torso, ...arms, ...elbows, ...legs, head]); if (wearing) wearing.push(p);
+      arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * kid.armOut; });
+      // Dónde queda la tela al frente, para prenderle botones
+      p.atras = (x, y) => { let a = 0, b = 0.24; for (let k = 0; k < 16; k++) { const q = (a + b) / 2; if (f(x, y, -q) < 0) a = q; else b = q; } return -a; };
+      p.frente = (x, y) => { let a = 0, b = 0.24; for (let k = 0; k < 16; k++) { const q = (a + b) / 2; if (f(x, y, q) < 0) a = q; else b = q; } return a; };
+      return p;
+    }
+    /* Pantalón o pantaloneta. o: fin (hasta dónde baja la pierna, desde la cadera), r0, r1, codo (si pasa de la rodilla) */
+    function pantalon(o) {
+      o = Object.assign({ cad: 0.124, alto: 0.585, bulto: () => 0, arruga: 1 }, o);
+      const pier = (x, y, z) => { const t = Math.max(0, Math.min(o.fin, 0.52 - y)), ax = Math.abs(x); return Math.hypot(ax - CX - o.abre * t, 0.52 - y - t, z) - o.r0 - (o.r1 - o.r0) * t / o.fin; };
+      const f = (x, y, z) => {
+        const cad = Math.max((Math.hypot(x, z / 0.74) - o.cad + 0.014 * ss(0.465, 0.5, y) - o.bulto(Math.atan2(x, z), y)) * 0.85, 0.45 - y, y - o.alto), t = 0.52 - y;
+        let p = pier(x, y, z); if (Math.min(cad, p) > 0.03 || Math.min(cad, p) < -0.04) return Math.min(cad, p);
+        const a = Math.atan2(Math.abs(x) - CX, z); if (o.largoP) p += 0.0055 * ss(0.3, 0.42, t) * Math.sin(t * 175 + 1.6 * Math.sin(a * 2 + x * 9)) + 0.0035 * Math.exp(-(((t - 0.235) / 0.05) ** 2)) * Math.sin(t * 150 + 2 * Math.sin(a)) ;
+        else p += 0.0022 * o.arruga * ss(0.02, 0.1, t) * Math.sin(a * 5 + t * 25 + x * 20);
+        let d = une(cad, p, 0.026) + 0.002 * Math.exp(-(((y - 0.46) / 0.04) ** 2)) * Math.sin((y - Math.abs(x) * 0.9) * 190);
+        const fin = 0.52 - o.fin + (o.largoP || o.liso ? 0 : 0.0016 * Math.sin(a * 23) + 0.0012 * Math.sin(a * 41 + x * 60));        // el ruedo cortado no queda parejo
+        d = Math.max(d, fin - y);
+        return resta(d, Math.max(pier(x, y, z) + (o.largoP ? 0.021 : 0.015), y - fin - 0.035), 0.004);
+      };
+      const pesos = (x, y) => { const l = ss(-0.022, 0.022, x), w = ss(0.555, 0.44, y), c = o.largoP ? ss(0.32, 0.25, y) : 0;
+        return [[0, 1 - w], [1, w * (1 - l) * (1 - c)], [2, w * l * (1 - c)], [3, w * (1 - l) * c], [4, w * l * c]]; };
+      const claro = new THREE.Color(o.color), hilo = new THREE.Color(o.hilo || o.color);
+      const g = geometria(red(f, [-0.04 - o.cad, 0.52 - o.fin - 0.02, 0.009 - o.cad - (o.vuelo || 0)], [0.04 + o.cad, o.alto + 0.015, o.cad - 0.009 + (o.vuelo || 0)], (o.largoP ? 0.0105 : 0.009) * FINO), { pesos,
+        color: (x, y) => { const k = o.largoP || o.liso ? 0 : ss(0.52 - o.fin + 0.011, 0.52 - o.fin + 0.002, y); return [claro.r + (hilo.r - claro.r) * k, claro.g + (hilo.g - claro.g) * k, claro.b + (hilo.b - claro.b) * k]; },
+        uv: (c, x, y, z) => [c === 0 ? 0.25 + x / 0.68 : 0.75 + (c === 2 ? z : x) / 0.68, (y - 0.26) / 0.34] });
+      const p = amarra(fuera, g, o.mat, [body, ...legs, ...knees]); if (wearing) wearing.push(p); return p;
+    }
+
+    const hoja = (nu, nv, en) => { const P = [], I = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { P.push(...en(i / nu, j / nv)); if (i && j) { const p = (i - 1) * (nv + 1) + j - 1; I.push(p, p + 1, p + nv + 2, p, p + nv + 2, p + nv + 1); } }
+      const g = new THREE.BufferGeometry(), uv = P.flatMap((v, i) => i % 3 === 2 ? [] : [v * 10]); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
+    // Tenis: capellada de malla esculpida, con la puntera y las costuras dibujadas, suela blanca de espuma, cordones y detalles azules
+    const zapato = (x, y, z) => {
+      let d = une(elip(x, y + 0.03, z - 0.078, 0.036, 0.024, 0.045), cono(x, y, z, 0, -0.022, -0.012, 0, -0.024, 0.05, 0.0315, 0.0325), 0.03);
+      d = une(d, cono(x, y, z, 0, -0.012, -0.01, 0, 0.012, -0.014, 0.0325, 0.0325), 0.02);
+      d = une(d, elip(x, y - 0.006, z - 0.032, 0.0185, 0.007, 0.026), 0.012);                       // lengüeta
+      d = Math.max(d, -0.042 - y, y - 0.02 - (z < 0 ? -z * 0.25 : z * 0.15));
+      return resta(d, cono(x, y, z, 0, -0.005, -0.008, 0, 0.05, -0.012, 0.0265, 0.029), 0.006);
+    };
+    function tenis(q) {
+      q = Object.assign({ malla: '#5A6068', panel: '#474C54', lengua: '#3E434B', detalle: '#2F86DA', cordon: 0x23262C, suela: 0xEFEFEA }, q);
+    const zt = tex(1024, 512, (g, w, h, r) => {
+      g.fillStyle = q.malla; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 5) for (let x = y % 10 ? 0 : 3; x < w; x += 6) { g.fillStyle = 'rgba(20,24,30,.32)'; g.fillRect(x, y, 2.6, 2.2); }
+      const px = 2560, Z = z => (z + 0.05) * px, Y = y => (0.045 - y) * px;                           // mitad izquierda: el costado; derecha: visto de arriba
+      const traza = (c, lw, f) => { g.strokeStyle = c; g.lineWidth = lw; g.lineCap = g.lineJoin = 'round'; g.beginPath(); f(); g.stroke(); };
+      g.fillStyle = q.panel; g.beginPath(); g.moveTo(Z(-0.05), Y(0.03)); g.lineTo(Z(-0.018), Y(0.026)); g.quadraticCurveTo(Z(-0.012), Y(-0.02), Z(0.012), Y(-0.05)); g.lineTo(Z(-0.05), Y(-0.05)); g.fill();
+      g.beginPath(); g.moveTo(Z(0.13), Y(-0.008)); g.quadraticCurveTo(Z(0.085), Y(-0.02), Z(0.07), Y(-0.05)); g.lineTo(Z(0.13), Y(-0.05)); g.fill();
+      if (q.detalle) [0, 1].forEach(i => traza(q.detalle, 13, () => { g.moveTo(Z(0.002 + i * 0.017), Y(-0.043)); g.quadraticCurveTo(Z(0.016 + i * 0.017), Y(-0.026), Z(0.036 + i * 0.012), Y(-0.008)); }));
+      if (q.detalle) traza(q.detalle, 9, () => { g.moveTo(Z(-0.045), Y(0.016)); g.lineTo(Z(0.01), Y(0.011)); });
+      g.fillStyle = q.lengua; g.fillRect(512 + 256 - 0.02 * px, 0, 0.04 * px, h * .62);
+    }, 91);
+    zt.wrapS = zt.wrapT = THREE.ClampToEdgeWrapping;
+    const zg = geometria(red(zapato, [-0.044, -0.05, -0.052], [0.044, 0.036, 0.13], 0.0058 * FINO), { clase: (c, x, y, z, nx, ny) => ny > 0.62 ? 3 : Math.abs(nx) > 0.3 ? 2 : 3,
+      uv: (c, x, y, z) => c === 2 ? [(z + 0.05) * 2.5, 1 - (0.045 - y) * 5] : [0.75 + x * 2.5, 1 - (z + 0.05) * 5 * .5] });
+    const zM = kidMat(0xffffff, { map: zt, roughness: .85, side: THREE.DoubleSide }), sM = kidMat(q.suela, { roughness: .55 }), sN = kidMat(0x3A3F47, { roughness: .8 }), cordon = [];
+    [0.012, 0.028, 0.044].forEach((z, i) => [-1, 1].forEach(s => cordon.push(new THREE.CatmullRomCurve3([[-s * 0.021, z], [-s * 0.01, z + 0.004], [s * 0.01, z + 0.011], [s * 0.021, z + 0.015]].map(([x, q]) => { let a = -0.04, b = 0.04; for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (zapato(x, m, q) < 0) a = m; else b = m; } return new V3(x, a + 0.0012 + (s > 0 ? 0.0012 : 0), q); })))));
+    feet.forEach(f => {
+      kidPart(zg, zM, 0, 0, 0, f);
+      kidPart(footGeo(1.03, 0.014, 0.0045, -0.0455), sM, 0, 0, 0, f); kidPart(footGeo(0.98, 0.002, 0.001, -0.05), sN, 0, 0, 0, f);
+      cordon.forEach(c => kidPart(new THREE.TubeGeometry(c, 10, 0.0019, 5), kidMat(q.cordon, { roughness: .8 }), 0, 0, 0, f));
+    });
+    }
+    /* Pie descalzo con sus dedos (el gordo hacia adentro) y zapato bajo: una horma pegada al pie, con boca (el hueco de arriba) */
+    const horma = (x, y, z) => une(une(cono(x, y, z, 0, -0.027, -0.012, 0, -0.03, 0.05, 0.0215, 0.022), elip(x, y + 0.033, z - 0.068, 0.031, 0.0145, 0.034), 0.02), cono(x, y, z, 0, 0, -0.004, 0, -0.024, 0.045, 0.0215, 0.014), 0.018);
+    const descalzo = (dedos = true) => feet.forEach((ft, i) => {
+      const s = i ? 1 : -1, f = (x, y, z) => { let d = horma(x, y, z), q = 1; [[-0.0195, 0.106, 0.0088], [-0.006, 0.108, 0.0068], [0.0055, 0.104, 0.0063], [0.0155, 0.098, 0.0058], [0.0245, 0.089, 0.0054]].forEach(([dx, dz, rr]) => { q = Math.min(q, cono(x * s, y, z, dx * .9, -0.034, dz - 0.03, dx, -0.0385, dz, rr, rr)); }); return Math.max(dedos ? une(d, q, 0.005) : d, -0.0465 - y); };
+      kidPart(geometria(poda(red((x, y, z) => Math.max(f(x, y, z), y - 0.018), [-0.042, -0.052, -0.04], [0.042, 0.024, 0.122], 0.0036 * FINO), (x, y) => y > 0.014)), skinM, 0, 0, 0, ft);
+    });
+    const zapatilla = (mat, boca, alto = 0.004) => { const g = geometria(red((x, y, z) => resta(Math.max(horma(x, y, z - 0.002) - 0.0055, -0.046 - y, y - alto), boca(x, y, z), 0.003), [-0.046, -0.052, -0.048], [0.046, 0.014, 0.12], 0.0042 * FINO)); feet.forEach(f => kidPart(g, mat, 0, 0, 0, f)); };
+    // Correa cruzada: una cinta que sigue la ropa por delante y por detrás, del hombro contrario a la cadera del lado s
+    const correa = (ropa, s, ancho, mat, fin = [0.118, 0.5]) => ['frente', 'atras'].forEach((lado, k) => kidPart(hoja(26, 2, (u, v) => {
+      const x = s * (-0.056 + (fin[0] + 0.056) * u), y = 0.862 + DY + (fin[1] - 0.862 - DY) * u, w = (v - .5) * ancho * (k ? -1 : 1), a = x + w * .82, b = y + s * w * .57;
+      return [a, b - PT, ropa[lado](a, b) + (k ? -0.004 : 0.004)];
+    }), mat, 0, 0, 0, torso));
+    /* Cuelga: mechones largos que nacen en la cabeza y caen. Cada uno va por un camino pegado al cráneo y después abierto hacia
+       afuera, con su onda en espiral. o: n, de/a (grados, 0 = atrás), R0, fin(A) (hasta dónde baja), abre(A), r, w, v, tonos */
+    const cuelga = (r, q) => Array.from({ length: q.n }, (_, i) => {
+      const a = (q.de + (q.a - q.de) * (i + r() * .7) / q.n) * Math.PI / 180, A = Math.abs(a) * 180 / Math.PI, el = (A > 70 ? 0.62 : 0.8) + r() * .5, y0 = Math.sin(el) * q.R0 * 1.05, fin = q.fin(A) * (0.88 + r() * .24), ab = q.abre(A), ph = r() * 6.3;
+      return { g: new V3(0.02, -1, 0.01).normalize(), l: 0, r: q.r * (.75 + r() * .5), w: q.w * (.8 + r() * .4), v: q.v * (.85 + r() * .3), a: ph, c: q.tonos[(r() * q.tonos.length) | 0],
+        eje: (t, p) => { const y = y0 + (fin - y0) * t, R = (y > 0 ? Math.sqrt(Math.max(0, q.R0 * q.R0 - (y / 1.05) ** 2)) : q.R0) + 0.007 * ss(0, .12, t) + ab * ss(0, .75, t) + 0.006 * Math.sin(t * 5 + ph), aa = a * (1 + (A > 85 ? .16 * ss(.25, .9, t) : 0)) + 0.07 * Math.sin(t * 4 + ph); return p.set(Math.sin(aa) * R, y, -Math.cos(aa) * R); } };
+    });
+    // Casco del pelo peinado hacia atrás, con los mechones marcados y la raya. gira: cuánto se echa para atrás
+    const casco = (fondo, claro, oscuro, gira, raya) => {
+      const pinta = (g, w, h, r, bulto) => { for (let i = 0; i < 1500; i++) { const x = r() * w; g.strokeStyle = r() < .5 ? (bulto ? 'rgba(255,255,255,.3)' : claro) : bulto ? 'rgba(0,0,0,.3)' : oscuro; g.lineWidth = .8 + r() * 1.6; g.beginPath(); g.moveTo(x, r() * h * .3); g.bezierCurveTo(x + (r() - .5) * 8, h * .4, x + (r() - .5) * 8, h * .7, x + (r() - .5) * 14, h); g.stroke(); } };
+      const map = tex(1024, 256, (g, w, h, r) => { g.fillStyle = fondo; g.fillRect(0, 0, w, h); pinta(g, w, h, r); if (raya) { g.fillStyle = raya; g.fillRect(w / 4 - 2, 0, 5, h * .3); } }, 47);
+      const nm = bumpTex(512, 1, (g, S, r) => pinta(g, S, S, r, true), 1.6); nm.repeat.set(2, 1);
+      const c = kidPart(new THREE.SphereGeometry(0.1065, 56, 30, 0, Math.PI * 2, 0, 1.5), std({ map, normalMap: nm, normalScale: new THREE.Vector2(.7, .7), roughness: .66, sheen: .3, sheenColor: new THREE.Color(claro.replace(/,[^,]*\)$/, ')').replace('rgba', 'rgb')), side: THREE.DoubleSide }), 0, 0.003, -0.003, head);
+      c.scale.set(1, 1.07, 1.04); c.rotation.x = -gira; return c;
+    };
+    const peloM = std({ vertexColors: true, roughness: o.asperoPelo || .6, sheen: .4, sheenColor: new THREE.Color(o.brilloPelo || 0xA0623A), sheenRoughness: .4, side: THREE.DoubleSide });
+    // Amarra una geometría ya hecha (una falda) repartiendo sus puntos entre huesos
+    const pesar = (g, f) => { const p = g.attributes.position, SI = [], SW = []; for (let i = 0; i < p.count; i++) { const q = f(p.getX(i), p.getY(i), p.getZ(i)); for (let e = 0; e < 4; e++) { SI.push(q[e] ? q[e][0] : 0); SW.push(q[e] ? q[e][1] : 0); } }
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4)); return g; };
+    /* Falda fruncida que se mece (hueso hueco, lo mueve playStep) y que las piernas empujan. pts: [radio, alto]; ondas: cuántos pliegues */
+    const falda = (hueso, pts, ondas, hondo, mat, plano = 0.84, sombra = true) => {
+      const g = lathe(pts, 128), p = g.attributes.position, y0 = pts[0][1], alto = y0 - pts.at(-1)[1];
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (y0 - y) / alto, a = Math.atan2(x, z), k = 1 + hondo * Math.sqrt(t) * (Math.sin(a * ondas + 1.2 * Math.sin(a * 3)) + .35 * Math.sin(a * (ondas * 2 + 1)) * (1 - t)); p.setXYZ(i, x * k, y - 0.006 * t * Math.sin(a * 5), z * k * plano); }
+      g.computeVertexNormals();
+      const n = g.attributes.normal, filas = pts.length, v = new V3(); for (let j = 0; j < filas; j++) { const b = 128 * filas + j; v.set(n.getX(j) + n.getX(b), n.getY(j) + n.getY(b), n.getZ(j) + n.getZ(b)).normalize(); n.setXYZ(j, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z); }
+      pesar(g, (x, y, z) => { const t = ss(0, 1, (y0 - y) / alto), l = ss(-0.05, 0.05, x), w = ss(0, .45, t) * (0.42 + 0.53 * ss(-0.05, 0.07, z)); return [[0, 1 - w], [1, w * (1 - l)], [2, w * l]]; });
+      const m = amarra(body, g, mat, [hueso, ...legs]); m.castShadow = sombra; if (wearing) wearing.push(m); return m;
+    };
+    return Object.assign(kid, { kit: Object.assign({}, Tz, { grupo, torso, PT, PIEL, FINO, HX, HY, DY, piel, caras, camisa, pantalon, tela, punto, sarga, hoja, tenis, descalzo, zapatilla, correa, cuelga, casco, peloM, falda, glintM }) });
+  }
+  const elip3 = (x, y, z, a, b, c) => { const k = Math.hypot(x / a, y / b, z / c), q = Math.hypot(x / (a * a), y / (b * b), z / (c * c)); return q < 1e-6 ? -Math.min(a, b, c) : k * (k - 1) / q; };
+  // Bolsito de cantos redondos, de w × h × 2d, con el dibujo cubriendo todo el frente
+  function estuche(w, h, d, R = 0.014) {
+    const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + R, -y); s.lineTo(x - R, -y); s.quadraticCurveTo(x, -y, x, -y + R); s.lineTo(x, y - R); s.quadraticCurveTo(x, y, x - R, y); s.lineTo(-x + R, y); s.quadraticCurveTo(-x, y, -x, y - R); s.lineTo(-x, -y + R); s.quadraticCurveTo(-x, -y, -x + R, -y);
+    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: d * .35, bevelSize: d * .3, bevelSegments: 4, curveSegments: 8 }), p = g.attributes.position, u = g.attributes.uv; g.translate(0, 0, 0);
+    for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / w + .5, p.getY(i) / h + .5);
+    return g;
+  }
+  /* Franco, esculpido de nuevo (2026-12-29) con beta/cuerpo.js y sus dos fotos: 1.10 m, cabeza grande y cachetona, frente alta,
+     labios llenos, ojos café muy oscuro, pelo castaño de rulos finos con volumen a los lados y puntas cobrizas, y las orejas que se
+     asoman; cuerpo macizo con pancita. Camiseta negra con la carita feliz al lado izquierdo del pecho, pantaloneta frambuesa con el
+     ruedo deshilachado y tenis grises de suela blanca con detalles azules. La ropa y la piel son de una sola pieza y doblan con los
+     huesos; los huesos se llaman igual que en los demás niños, así que las poses del juego sirven tal cual */
+  function makeFranco() {
+    const franco = esculpe({ nombre: 'Franco', piel: '#ECC3A4' }), { head, arms, kit } = franco;
+    const { ss, grupo, torso, PT, caras, camisa, pantalon, tela, punto, sarga, hoja, tenis, peloM } = kit, Tz = kit;
+    caras(['normal', 'feliz', 'sorpresa'], (mood, g, soft) => {
+      const up = mood === 'sorpresa' ? 0.006 : mood === 'feliz' ? 0.002 : 0;
+      [-1, 1].forEach(s => brow(g, s, 0.036, 0.042 + up, 46, mood === 'sorpresa' ? 10 : 7, '#7A4E33', 3.4, 21));
       const [mx, my] = facePx(0, -0.0465), labio = (y0, y1, c0, c1) => { const l = g.createLinearGradient(0, y0, 0, y1); l.addColorStop(0, c0); l.addColorStop(1, c1); g.fillStyle = l; };
       soft(mx, my + 27, 20, 'rgba(120,50,45,.13)');
       g.save(); g.translate(mx, 0); g.scale(mood === 'sorpresa' ? 1 : 1.27, 1); g.translate(-mx, 0);                   // boca ancha, como la de él
@@ -3601,107 +3698,7 @@
         g.fillStyle = '#5A1E1E'; g.beginPath(); g.ellipse(mx, my + 4, 10, 12, 0, 0, 6.3); g.fill(); g.strokeStyle = '#CF8278'; g.lineWidth = 5; g.stroke();
       }
       g.restore();
-    }, matchMedia('(pointer: coarse)').matches ? 1 : 2);
-    franco.faces = { normal: face('normal'), feliz: face('feliz'), sorpresa: face('sorpresa') };
-    franco.faceMat = piel({ map: franco.faces.normal }); franco.mood = 'normal';
-    kidPart(cabeza(), franco.faceMat, 0, 0, 0, head);
-    // Orejas con su borde y el hueco
-    [-1, 1].forEach(s => {
-      const f = (x, y, z) => { const o = elip(x, y, z, 0.0075, 0.0225, 0.0145), q = resta(o, elip(x - 0.0085, y - 0.003, z - 0.001, 0.0075, 0.0135, 0.0085), 0.004); return une(q, elip(x - 0.001, y + 0.0165, z - 0.003, 0.005, 0.0065, 0.006), 0.005); };
-      const o = kidPart(geometria(red((x, y, z) => f(x * s, y, z), [-0.014, -0.029, -0.021], [0.014, 0.029, 0.021], 0.0026)), skinM, s * 0.095, -0.012, -0.004, head); o.rotation.set(-0.12, s * -0.38, 0);
     });
-    /* Ojos: bola con sombra arriba (la del párpado) y húmeda, iris con córnea barnizada, y dos párpados. mira mueve el iris */
-    const bolaM = std({ color: 0xffffff, vertexColors: true, roughness: .18, clearcoat: .6, clearcoatRoughness: .08 }), irisM = std({ map: irisTex(0x3E2414), roughness: .3, clearcoat: 1, clearcoatRoughness: .02 }), lineaM = kidMat(0x2A1811, { roughness: .6 }), humedaM = kidMat(0xD98F82, { roughness: .25 });
-    franco.eyes = [-1, 1].map(s => {
-      const g = grupo(head, s * 0.0345, 0.012, 0.0845); g.rotation.y = s * 0.3; g.scale.setScalar(1.06);
-      const bola = grupo(g, 0, 0); bola.scale.set(1.18, 0.95, 0.62);
-      const eg = new THREE.SphereGeometry(0.0165, 28, 20), ep = eg.attributes.position;
-      kidPart(tint(eg, 0xF4F0EC, 0xB9A59C, i => ss(0.2, 0.75, ep.getY(i) / 0.0165) * .9 + ss(0.55, 1, Math.abs(ep.getX(i)) / 0.0165) * .35), bolaM, 0, 0, 0, bola);
-      const mira = grupo(g, 0, 0), ig = new THREE.SphereGeometry(0.012, 28, 18), uv = ig.attributes.uv, ip = ig.attributes.position;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + ip.getX(i) / 0.024, 0.5 + ip.getY(i) / 0.024);
-      kidPart(ig, irisM, 0, -0.0006, 0.0072, mira).scale.z = 0.4;
-      kidPart(new THREE.SphereGeometry(0.0017, 8, 6), glintM, -0.0034, 0.0042, 0.0112, g);
-      const cap = 1.12, R = 0.0178, er = R * Math.sin(cap), ey = R * Math.cos(cap), pg = grupo(g, 0, 0); pg.scale.set(1.22, 0.98, 0.84);
-      const lid = grupo(pg, 0, 0), open = -0.54; lid.rotation.x = open;
-      kidPart(new THREE.SphereGeometry(R, 32, 10, 0, Math.PI * 2, 0, cap), skinM, 0, 0, 0, lid);
-      kidPart(new THREE.TorusGeometry(er, 0.0011, 6, 32, Math.PI), lineaM, 0, ey, 0, lid).rotation.x = Math.PI / 2;
-      const pest = [];                                                                      // pestañas cortas, más largas hacia afuera
-      for (let i = 0; i < 11; i++) { const k = i / 10, a = 0.35 + k * 2.45, aa = s > 0 ? Math.PI - a : a, l = 0.0034 + 0.0026 * (1 - Math.abs(k - 0.75)), d = new V3(Math.cos(aa) * .8, 0.75, Math.sin(aa)).normalize();
-        pest.push(tint(new THREE.ConeGeometry(0.0005, l, 4).translate(0, l / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(er * Math.cos(aa), ey, er * Math.sin(aa)), 0x2A1811)); }
-      kidPart(mergeGeo(pest), lineaM, 0, 0, 0, lid);
-      const bajo = grupo(pg, 0, 0); bajo.rotation.x = 0.62;
-      kidPart(new THREE.SphereGeometry(R * .985, 28, 8, 0, Math.PI * 2, Math.PI - cap, cap), skinM, 0, 0, 0, bajo);
-      kidPart(new THREE.TorusGeometry(er * .985, 0.0007, 5, 28, Math.PI), humedaM, 0, -ey * .985, 0, bajo).rotation.x = Math.PI / 2;
-      return { lid, open, bajo, abajo: 0.62, mira };
-    });
-
-    // Telas: punto de camiseta y gabardina, con la trama a su tamaño (uv1, una vuelta cada 10 cm)
-    const trama = (rep, dib, k) => { const t = bumpTex(128, rep, dib, k); t.channel = 1; return t; };
-    const punto = trama(5, (g, S) => { for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 8) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 1, y); g.lineTo(x + 4, y + 7); g.lineTo(x + 7, y); g.stroke(); } }, 1.4);
-    const sarga = trama(6, (g, S) => { g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 3; for (let i = -S; i < S; i += 8) { g.beginPath(); g.moveTo(i, S); g.lineTo(i + S, 0); g.stroke(); } }, 1.6);
-    const tela = (n, k, o) => kidMat(0xffffff, Object.assign({ normalMap: n, normalScale: new THREE.Vector2(k, k), roughness: .9, sheen: .3, sheenRoughness: .6 }, o));
-
-    /* Torso con mangas. o: largo (de la manga), r0 y r1 (anchos), hol (holgura), ruedo (altura), cuelloR (radio del escote).
-       Se esculpe con los brazos abiertos (AB) para que la axila quede limpia, y se amarra en esa postura */
-    const AB = 0.72, sA = Math.sin(AB), cA = Math.cos(AB), fuera = body;
-    const perfil = curva([[0.46, 0.136], [0.53, 0.131], [0.6, 0.127], [0.68, 0.121], [0.75, 0.113], [0.8, 0.104], [0.84, 0.092]]);
-    function camisa(o) {
-      const manga = (x, y, z) => { const ax = Math.abs(x) - HX, t = ax * sA - (y - HY) * cA, q = Math.max(0, Math.min(o.largo, t)), r = o.r0 + (o.r1 - o.r0) * q / o.largo;
-        return [Math.hypot(ax - sA * q, y - HY + cA * q, z) - r, t]; };
-      const col = (x, y, z) => { const zz = z - 0.008 * Math.exp(-(((y - 0.6) / 0.08) ** 2)); return Math.max((Math.hypot(x, zz / 0.76) - perfil(y) - o.hol) * 0.82, y - 0.838); };
-      const pliegues = (x, y, z) => {
-        const a = Math.atan2(x, z);
-        return 0.0024 * Math.exp(-(((y - 0.545) / 0.045) ** 2)) * Math.sin(y * 170 + 2.4 * Math.sin(a * 2 + 1) + x * 25) + 0.0022 * ss(0.64, 0.48, y) * Math.sin(a * 6 + y * 14 + 1.3 * Math.sin(a * 2.3)) +
-          0.0014 * ss(0.62, 0.72, y) * Math.exp(-(((Math.abs(x) - 0.085) / 0.03) ** 2)) * Math.sin((y + Math.abs(x) * 1.6) * 190);
-      };
-      const f = (x, y, z) => {
-        const [m, t] = manga(x, y, z), ax = Math.abs(x), c = col(x, y, z);
-        let d = une(c, cono(ax, y, z, 0.03, 0.822, -0.004, HX - 0.004, 0.806, 0, 0.037, 0.037), 0.03);
-        if (Math.min(d, m) > 0.03 || Math.min(d, m) < -0.04) return Math.min(d, m);
-        d = une(d, Math.max(m + 0.0016 * Math.sin(t * 130 + z * 60) * ss(0, 0.05, t) + (o.codo ? 0.003 * Math.exp(-(((t - 0.17) / 0.04) ** 2)) * Math.sin(t * 210 + x * 40) : 0), t - o.largo), 0.028) + pliegues(x, y, z);
-        const ruedo = o.ruedo + 0.007 * Math.cos(Math.atan2(x, z) * 2);                      // un poco más larga adelante y atrás
-        d = Math.max(d, ruedo - y);
-        d = resta(d, Math.max(c + 0.016, y - ruedo - 0.035), 0.004);                          // hueca en el ruedo
-        d = resta(d, Math.max(m + 0.015, o.largo - 0.03 - t), 0.004);                         // y en la boca de las mangas
-        if (o.codo) d = resta(d, Math.max(ax * 0.88 - (y - 0.812) * 0.62, -z), 0.004);          // el escote en V de la camisa abierta
-        return resta(d, Math.max(Math.hypot(x, (z - 0.004) / 0.92) - o.cuelloR, 0.825 - y), 0.004);
-      };
-      const pesos = (x, y, z) => {
-        const [m, t] = manga(x, y, z), i = x < 0 ? 0 : 1, b = ss(0.022, -0.016, m - col(x, y, z)) * ss(-0.025, 0.04, t), c = o.codo ? ss(0.14, 0.2, t) : 0;
-        const tr = ss(0.5, 0.63, y), h = 0.4 * ss(0.56, 0.46, y), l = ss(-0.03, 0.03, x);
-        return [[2 + i, b * (1 - c)], [4 + i, b * c], [1, (1 - b) * tr], [0, (1 - b) * (1 - tr) * (1 - h)], [6, (1 - b) * (1 - tr) * h * (1 - l)], [7, (1 - b) * (1 - tr) * h * l]];
-      };
-      const xm = HX + o.largo * sA + 0.05, g = geometria(red(f, [-xm, o.ruedo - 0.02, -0.125], [xm, 0.885, 0.135], 0.0095 * FINO), { pesos,
-        clase: (c, x) => c === 0 && Math.abs(x) < 0.135 ? 0 : c === 0 ? 1 : c, uv: (c, x, y, z) => [c === 0 ? 0.25 + x / 0.84 : 0.75 + (c === 2 ? z : x) / 1.8, (y - 0.46) / 0.42] });
-      arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * AB; });
-      const p = amarra(fuera, g, o.mat, [body, torso, ...arms, ...elbows, ...legs]); if (wearing) wearing.push(p);
-      arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * franco.armOut; });
-      // Dónde queda la tela al frente, para prenderle botones
-      p.frente = (x, y) => { let a = 0, b = 0.2; for (let k = 0; k < 16; k++) { const q = (a + b) / 2; if (f(x, y, q) < 0) a = q; else b = q; } return a; };
-      return p;
-    }
-    /* Pantalón o pantaloneta. o: fin (hasta dónde baja la pierna, desde la cadera), r0, r1, codo (si pasa de la rodilla) */
-    function pantalon(o) {
-      const pier = (x, y, z) => { const t = Math.max(0, Math.min(o.fin, 0.52 - y)), ax = Math.abs(x); return Math.hypot(ax - 0.062 - o.abre * t, 0.52 - y - t, z) - o.r0 - (o.r1 - o.r0) * t / o.fin; };
-      const f = (x, y, z) => {
-        const cad = Math.max((Math.hypot(x, z / 0.74) - 0.124 + 0.014 * ss(0.465, 0.5, y)) * 0.85, 0.45 - y, y - 0.585), t = 0.52 - y;
-        let p = pier(x, y, z); if (Math.min(cad, p) > 0.03 || Math.min(cad, p) < -0.04) return Math.min(cad, p);
-        const a = Math.atan2(Math.abs(x) - 0.062, z); if (o.largoP) p += 0.0055 * ss(0.3, 0.42, t) * Math.sin(t * 175 + 1.6 * Math.sin(a * 2 + x * 9)) + 0.0035 * Math.exp(-(((t - 0.235) / 0.05) ** 2)) * Math.sin(t * 150 + 2 * Math.sin(a)) ;
-        else p += 0.0022 * ss(0.02, 0.1, t) * Math.sin(a * 5 + t * 25 + x * 20);
-        let d = une(cad, p, 0.026) + 0.002 * Math.exp(-(((y - 0.46) / 0.04) ** 2)) * Math.sin((y - Math.abs(x) * 0.9) * 190);
-        const fin = 0.52 - o.fin + (o.largoP ? 0 : 0.0016 * Math.sin(a * 23) + 0.0012 * Math.sin(a * 41 + x * 60));        // el ruedo cortado no queda parejo
-        d = Math.max(d, fin - y);
-        return resta(d, Math.max(pier(x, y, z) + (o.largoP ? 0.021 : 0.015), y - fin - 0.035), 0.004);
-      };
-      const pesos = (x, y) => { const l = ss(-0.022, 0.022, x), w = ss(0.555, 0.44, y), c = o.largoP ? ss(0.32, 0.25, y) : 0;
-        return [[0, 1 - w], [1, w * (1 - l) * (1 - c)], [2, w * l * (1 - c)], [3, w * (1 - l) * c], [4, w * l * c]]; };
-      const claro = new THREE.Color(o.color), hilo = new THREE.Color(o.hilo || o.color);
-      const g = geometria(red(f, [-0.16, 0.52 - o.fin - 0.02, -0.115], [0.16, 0.6, 0.115], (o.largoP ? 0.0105 : 0.009) * FINO), { pesos,
-        color: (x, y) => { const k = o.largoP ? 0 : ss(0.52 - o.fin + 0.011, 0.52 - o.fin + 0.002, y); return [claro.r + (hilo.r - claro.r) * k, claro.g + (hilo.g - claro.g) * k, claro.b + (hilo.b - claro.b) * k]; },
-        uv: (c, x, y, z) => [c === 0 ? 0.25 + x / 0.68 : 0.75 + (c === 2 ? z : x) / 0.68, (y - 0.26) / 0.34] });
-      const p = amarra(fuera, g, o.mat, [body, ...legs, ...knees]); if (wearing) wearing.push(p); return p;
-    }
-
     // Pelo: una base oscura pegada a la cabeza y encima cientos de rulos finos en espiral. Los de la coronilla se quitan con la gorra
     const r = rng(505), tonos = [0x3A2114, 0x4A2A19, 0x5C351F, 0x70432A, 0x84502F].map(c => new THREE.Color(c)), pelo = [], coronilla = [];
     const nace = (x, y, z) => y >= (z > 0 ? -0.32 + 1.08 * z - 0.12 * Math.abs(x) : -0.5);
@@ -3717,7 +3714,6 @@
     const base = new THREE.SphereGeometry(1, 56, 40), bp = base.attributes.position;
     for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i), R = nace(x, y - 0.09, z * 1.04) ? 0.109 + 0.003 * Math.sin(x * 31) * Math.sin(y * 29 + z * 27) : 0.086; bp.setXYZ(i, x * R * 0.97, y * R * 1.05, z * R); }
     base.computeVertexNormals(); base.deleteAttribute('uv');
-    const peloM = std({ vertexColors: true, roughness: .5, sheen: .4, sheenColor: new THREE.Color(0xA0623A), sheenRoughness: .4, side: THREE.DoubleSide });
     kidPart(tint(base, 0x24140C), peloM, 0, 0, 0, head); kidPart(Tz.rizos(pelo), peloM, 0, 0, 0, head);
 
     franco.outfits = {
@@ -3732,7 +3728,7 @@
         }, 41);
         const m = tela(punto, .35, { map: t, sheenColor: new THREE.Color(0x3A4048) });
         camisa({ largo: 0.105, r0: 0.047, r1: 0.052, hol: 0, ruedo: 0.478, cuelloR: 0.0455, mat: m });
-        const c = kidPart(new THREE.TorusGeometry(0.0475, 0.0075, 10, 44), kidMat(0x202329, { roughness: .92 }), 0, 0.853 - PT, 0.004, torso); c.rotation.x = Math.PI / 2 + 0.12; c.scale.y = 0.95;
+        const c = kidPart(new THREE.TorusGeometry(0.0488, 0.0085, 12, 44), kidMat(0x202329, { roughness: .92 }), 0, 0.8475 - PT, 0.004, torso); c.rotation.x = Math.PI / 2 + 0.12; c.scale.y = 0.95;
         const st = tex(1024, 512, (g, w, h, r) => {
           g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); speckle(g, w, h, r, 5000, ['rgba(120,20,60,.07)', 'rgba(255,255,255,.2)'], [1, 3]);
           const px = 512 / 0.34, X = x => 256 + x * px * 1, Y = y => h - (y - 0.26) * px, L = (c, lw, ...p) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); p.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](X(x), Y(y))); g.stroke(); };
@@ -3760,17 +3756,15 @@
           g.fillStyle = '#F4F4F2'; g.font = '700 12.5px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POLICÍA', x, y);
           g.fillStyle = '#E8B63C'; star(g, x, y - 24, 12);
         }, 71);
-        const c = camisa({ largo: 0.292, r0: 0.048, r1: 0.041, hol: 0.004, ruedo: 0.462, cuelloR: 0.054, codo: true, mat: tela(sarga, .4, { map: t, side: THREE.DoubleSide, sheenColor: new THREE.Color(0x4A5A9A) }) });
+        const c = camisa({ largo: 0.292, r0: 0.048, r1: 0.041, hol: 0.004, ruedo: 0.462, cuelloR: 0.054, codo: true, pico: 0.812, mat: tela(sarga, .4, { map: t, side: THREE.DoubleSide, sheenColor: new THREE.Color(0x4A5A9A) }) });
         const boton = (x, y) => kidPart(new THREE.SphereGeometry(0.0052, 14, 8), oro, x, y - PT, c.frente(x, y), torso).scale.z = .5;
         boton(0.002, 0.796); boton(0.002, 0.7); boton(0.002, 0.585); boton(-0.056, 0.713); boton(0.056, 0.713);
         // Cuello camisero: una banda volteada por detrás y, adelante, dos puntas largas que se acuestan sobre la camisa
-        const hoja = (nu, nv, en) => { const P = [], I = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { P.push(...en(i / nu, j / nv)); if (i && j) { const p = (i - 1) * (nv + 1) + j - 1; I.push(p, p + 1, p + nv + 2, p, p + nv + 2, p + nv + 1); } }
-          const g = new THREE.BufferGeometry(), uv = P.flatMap((v, i) => i % 3 === 2 ? [] : [v * 10]); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('uv1', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
         const banda = [[0.05, 0.868], [0.057, 0.878], [0.066, 0.87], [0.078, 0.852]];
-        kidPart(hoja(40, 3, (u, v) => { const a = Math.PI + (u * 2 - 1) * (Math.PI - 0.95), [q, y] = banda[Math.round(v * 3)]; return [Math.sin(a) * q, y - PT, Math.cos(a) * q * 0.92 + 0.002]; }), navy, 0, 0, 0, torso);
+        kidPart(hoja(40, 3, (u, v) => { const a = Math.PI + (u * 2 - 1) * (Math.PI - 0.78), [q, y] = banda[Math.round(v * 3)]; return [Math.sin(a) * q, y - PT, Math.cos(a) * q * 0.92 + 0.002]; }), navy, 0, 0, 0, torso);
         [-1, 1].forEach(s => kidPart(hoja(10, 10, (u, v) => {                                     // de la nuca a la punta (u) y del escote hacia afuera (v)
-          const mx = (a, b, c, d) => (a * (1 - v) + b * v) * (1 - u) + (c * (1 - v) + d * v) * u, x = mx(0.046, 0.066, 0.006, 0.05), y = mx(0.864, 0.853, 0.802, 0.768);
-          return [s * x, y - PT, Math.max(mx(0.03, 0.012, 0.082, 0.078), y < 0.825 ? c.frente(s * x, y) + 0.0035 : 0) + 0.006 * Math.sin(v * Math.PI) * (1 - u * .6)];
+          const mx = (a, b, c, d) => (a * (1 - v) + b * v) * (1 - u) + (c * (1 - v) + d * v) * u, x = mx(0.052, 0.068, 0.006, 0.05), y = mx(0.864, 0.853, 0.802, 0.768);
+          return [s * x, y - PT, Math.max(mx(0.037, 0.016, 0.082, 0.078), y < 0.825 ? c.frente(s * x, y) + 0.0035 : 0) + 0.006 * Math.sin(v * Math.PI) * (1 - u * .6)];
         }), navy, 0, 0, 0, torso));
         [-1, 1].forEach((s, i) => {
           const e = kidPart(new THREE.CapsuleGeometry(0.014, 0.03, 4, 12), navy, s * 0.098, 0.8455 - PT, 0, torso); e.rotation.z = Math.PI / 2 - s * 0.2; e.scale.z = 1.1; e.scale.x = 0.28;
@@ -3794,51 +3788,23 @@
       }),
     };
 
-    // Tenis: capellada de malla esculpida, con la puntera y las costuras dibujadas, suela blanca de espuma, cordones y detalles azules
-    const zapato = (x, y, z) => {
-      let d = une(elip(x, y + 0.03, z - 0.078, 0.036, 0.024, 0.045), cono(x, y, z, 0, -0.022, -0.012, 0, -0.024, 0.05, 0.0315, 0.0325), 0.03);
-      d = une(d, cono(x, y, z, 0, -0.012, -0.01, 0, 0.012, -0.014, 0.0325, 0.0325), 0.02);
-      d = une(d, elip(x, y - 0.006, z - 0.032, 0.0185, 0.007, 0.026), 0.012);                       // lengüeta
-      d = Math.max(d, -0.042 - y, y - 0.02 - (z < 0 ? -z * 0.25 : z * 0.15));
-      return resta(d, cono(x, y, z, 0, -0.005, -0.008, 0, 0.05, -0.012, 0.0265, 0.029), 0.006);
-    };
-    const zt = tex(1024, 512, (g, w, h, r) => {
-      g.fillStyle = '#5A6068'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 5) for (let x = y % 10 ? 0 : 3; x < w; x += 6) { g.fillStyle = 'rgba(20,24,30,.32)'; g.fillRect(x, y, 2.6, 2.2); }
-      const px = 2560, Z = z => (z + 0.05) * px, Y = y => (0.045 - y) * px;                           // mitad izquierda: el costado; derecha: visto de arriba
-      const traza = (c, lw, f) => { g.strokeStyle = c; g.lineWidth = lw; g.lineCap = g.lineJoin = 'round'; g.beginPath(); f(); g.stroke(); };
-      g.fillStyle = '#474C54'; g.beginPath(); g.moveTo(Z(-0.05), Y(0.03)); g.lineTo(Z(-0.018), Y(0.026)); g.quadraticCurveTo(Z(-0.012), Y(-0.02), Z(0.012), Y(-0.05)); g.lineTo(Z(-0.05), Y(-0.05)); g.fill();
-      g.beginPath(); g.moveTo(Z(0.13), Y(-0.008)); g.quadraticCurveTo(Z(0.085), Y(-0.02), Z(0.07), Y(-0.05)); g.lineTo(Z(0.13), Y(-0.05)); g.fill();
-      [0, 1].forEach(i => traza('#2F86DA', 13, () => { g.moveTo(Z(0.002 + i * 0.017), Y(-0.043)); g.quadraticCurveTo(Z(0.016 + i * 0.017), Y(-0.026), Z(0.036 + i * 0.012), Y(-0.008)); }));
-      traza('#2F86DA', 9, () => { g.moveTo(Z(-0.045), Y(0.016)); g.lineTo(Z(0.01), Y(0.011)); });
-      g.fillStyle = '#3E434B'; g.fillRect(512 + 256 - 0.02 * px, 0, 0.04 * px, h * .62);
-    }, 91);
-    zt.wrapS = zt.wrapT = THREE.ClampToEdgeWrapping;
-    const zg = geometria(red(zapato, [-0.044, -0.05, -0.052], [0.044, 0.036, 0.13], 0.0058 * FINO), { clase: (c, x, y, z, nx, ny) => ny > 0.62 ? 3 : Math.abs(nx) > 0.3 ? 2 : 3,
-      uv: (c, x, y, z) => c === 2 ? [(z + 0.05) * 2.5, 1 - (0.045 - y) * 5] : [0.75 + x * 2.5, 1 - (z + 0.05) * 5 * .5] });
-    const zM = kidMat(0xffffff, { map: zt, roughness: .85, side: THREE.DoubleSide }), sM = kidMat(0xEFEFEA, { roughness: .55 }), sN = kidMat(0x3A3F47, { roughness: .8 }), cordon = [];
-    [0.012, 0.028, 0.044].forEach((z, i) => [-1, 1].forEach(s => cordon.push(new THREE.CatmullRomCurve3([[-s * 0.021, z], [-s * 0.01, z + 0.004], [s * 0.01, z + 0.011], [s * 0.021, z + 0.015]].map(([x, q]) => { let a = -0.04, b = 0.04; for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (zapato(x, m, q) < 0) a = m; else b = m; } return new V3(x, a + 0.0012 + (s > 0 ? 0.0012 : 0), q); })))));
-    feet.forEach(f => {
-      kidPart(zg, zM, 0, 0, 0, f);
-      kidPart(footGeo(1.03, 0.014, 0.0045, -0.0455), sM, 0, 0, 0, f); kidPart(footGeo(0.98, 0.002, 0.001, -0.05), sN, 0, 0, 0, f);
-      cordon.forEach(c => kidPart(new THREE.TubeGeometry(c, 10, 0.0019, 5), kidMat(0x23262C, { roughness: .8 }), 0, 0, 0, f));
-    });
-    root.traverse(o => { if (o.isMesh && o.material !== glintM) o.receiveShadow = true; });            // sin esto el sol le pega aunque esté bajo techo
+    tenis();
     setOutfit(franco, 'casual');
     return franco;
   }
 
-  // Alayna, sacada de sus fotos (../alayna.jpg y ../Alayna2.jpg): 1.12 m, piel trigueña, ojos grandes café oscuro con pestañas
-  // largas, sonrisa grande con dientes, pelo castaño oscuro ondulado hasta los hombros, con raya al medio, las puntas más claras
-  // y un lazo rosado de satín y tul arriba; el vestido celeste de cuadritos de la foto de la playa, fruncido en el pecho, con
-  // vuelos de encaje blanco calado en los hombros y la falda con pliegues hasta la rodilla. Zapatitos rosados con tirita
+  // Alayna, sacada de sus fotos (alayna.jpg y Alayna2.jpg): 1.12 m, piel trigueña, ojos grandes café oscuro con pestañas largas,
+  // sonrisa grande con dientes, pelo castaño oscuro peinado hacia atrás que cae en colochos hasta el pecho, y un lazo rosado de satín
+  // y tul; el vestido celeste de cuadritos de la playa, fruncido en el pecho, con vuelos de encaje calado en los hombros y la falda
+  // con pliegues. Zapatitos rosados con tirita. La otra muda es el traje de Gabby de su cumpleaños
   function makeAlayna() {
-    const alayna = kidRig('Alayna', 0xD8A07A, 1.02);
-    const { body, head, arms, feet } = alayna;
-    // La cara en tres ánimos (express): normal (su sonrisa grande), feliz (se ríe con la boca abierta) y sorpresa
-    const face = mood => faceTex('#D8A07A', 'rgba(214,100,96,.4)', (g, soft) => {
+    const alayna = esculpe({ nombre: 'Alayna', piel: '#D8A07A', escala: 1.02, cabeza: 1.12, hombro: 0.102, grueso: -0.002, escotado: true, medias: false, labio: .4, iris: 0x2E1B10, abre: -0.4, ojo: 1.02, largas: 1.7,
+      linea: 0.0015, pestana: 0x120B08, rubor: 'rgba(214,100,96,.15)', brilloPelo: 0x7A4A2C }), { body, head, arms, feet, skinM, kit } = alayna;
+    const { ss, grupo, torso, PT, caras, camisa, pantalon, tela, punto, zapatilla, descalzo, correa, cuelga, casco, peloM, falda, hoja, rizos } = kit;
+    caras(['normal', 'feliz', 'sorpresa'], (mood, g, soft) => {
       const up = mood === 'sorpresa' ? 0.006 : 0;
       [-1, 1].forEach(s => {
-        brow(g, s, 0.036, 0.045 + up, 48, mood === 'sorpresa' ? 12 : 9, '#24150E', 4.2, 31);   // cejas oscuras y arqueadas
+        brow(g, s, 0.036, 0.043 + up, 60, mood === 'sorpresa' ? 10 : 6, '#24150E', 3.9, 31);   // cejas oscuras y arqueadas
         if (mood === 'sorpresa') return;
         const [dx, dy] = facePx(s * 0.047, -0.05); g.strokeStyle = 'rgba(120,55,40,.35)'; g.lineWidth = 2.5;   // hoyuelos
         g.beginPath(); g.arc(dx, dy, 5, s > 0 ? 2.2 : -0.3, s > 0 ? 3.4 : 0.9); g.stroke();
@@ -3852,6 +3818,7 @@
       }
       // Sonrisa grande: los dientes de arriba, la lengua al fondo, el labio de arriba con el arco de cupido y el de abajo
       // lleno. Feliz, la boca se abre más hacia abajo
+      g.save(); g.translate(mx, my); g.scale(1.22, 1.06); g.translate(-mx, -my);                                  // sonrisa ancha
       const deep = mood === 'feliz' ? 9 : 0;
         const mouth = () => { g.beginPath(); g.moveTo(mx - 38, my - 6); g.quadraticCurveTo(mx, my + 2, mx + 38, my - 6);
           g.quadraticCurveTo(mx + 26, my + 26 + deep, mx, my + 27 + deep); g.quadraticCurveTo(mx - 26, my + 26 + deep, mx - 38, my - 6); };
@@ -3868,171 +3835,101 @@
         g.fillStyle = lg; g.beginPath(); g.moveTo(mx - 26, my + 20 + deep); g.quadraticCurveTo(mx, my + 38 + deep, mx + 26, my + 20 + deep); g.quadraticCurveTo(mx, my + 29 + deep, mx - 26, my + 20 + deep); g.fill();
         g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.ellipse(mx + 4, my + 31 + deep, 7, 2, 0, 0, Math.PI * 2); g.fill();
         g.strokeStyle = 'rgba(110,45,40,.45)'; g.lineWidth = 2; [-1, 1].forEach(s => { g.beginPath(); g.arc(mx + s * 41, my - 9, 5, s > 0 ? 1.9 : 0.2, s > 0 ? 2.9 : 1.2); g.stroke(); });
+      g.restore();
     });
-    alayna.faces = { normal: face('normal'), feliz: face('feliz'), sorpresa: face('sorpresa') };
-    alayna.faceMat = std({ map: alayna.faces.normal, roughness: .6 }); alayna.mood = 'normal';
-    kidPart(headGeo(0.0068), alayna.faceMat, 0, 0, 0, head);
-    alayna.eyes = [-1, 1].map(s => kidEye(head, s, { iris: 0x2E1B10, skinM: alayna.skinM, lash: 0x120B08, lashW: 0.0016, lashes: true, open: -0.58 }));
-    // Cuadritos: franjas celestes a lo largo y a lo ancho, más oscuras donde se cruzan. En el pecho, además, el fruncido
-    // (líneas de elástico cada 1.2 cm, con su sombrita)
+    const perfil = kit.curva([[0.5, 0.124], [0.56, 0.12], [0.63, 0.119], [0.7, 0.116], [0.76, 0.108], [0.8, 0.099], [0.84, 0.088]]);
+    camisa({ piel: true, cuelloP: 0.037, perfil, hol: -0.009, largo: 0.03, r0: 0.0335, r1: 0.031, ruedo: 0.7, dobla: 0, mat: skinM });      // pecho, hombros y cuello
+    // Cuadritos: franjas celestes a lo largo y a lo ancho, más oscuras donde se cruzan. En el pecho, además, el fruncido del elástico
     const gingham = (rx, ry, smock) => {
-      const t = tex(128, 128, g => {
-        g.fillStyle = '#F6F8FC'; g.fillRect(0, 0, 128, 128);
-        g.fillStyle = 'rgba(112,160,222,.55)';
-        for (let i = 0; i < 128; i += 16) { g.fillRect(i, 0, 8, 128); g.fillRect(0, i, 128, 8); }
-        if (smock) for (let y = 3; y < 128; y += 11) {
-          g.fillStyle = 'rgba(40,60,90,.22)'; g.fillRect(0, y + 1.5, 128, 2); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, y, 128, 1.5);
-        }
+      const t = tex(256, 256, (g, w, h, r) => {
+        g.fillStyle = '#F6F8FC'; g.fillRect(0, 0, 256, 256); g.fillStyle = 'rgba(112,160,222,.55)';
+        for (let i = 0; i < 256; i += 32) { g.fillRect(i, 0, 16, 256); g.fillRect(0, i, 256, 16); }
+        speckle(g, w, h, r, 2500, ['rgba(255,255,255,.16)', 'rgba(60,90,140,.07)'], [1, 2]);
+        if (smock) for (let y = 4; y < 256; y += 16) { for (let x = 0; x < 256; x += 4) { g.fillStyle = `rgba(40,60,100,${.1 + r() * .22})`; g.fillRect(x, y + 3, 2.4, 3 + r() * 3); } g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(0, y, 256, 2.4); }
       });
       t.repeat.set(rx, ry); return t;
     };
-    // Pecho y hombros en piel, bajo el escote; encima, el cuerpo del vestido fruncido
-    kidPart(lathe([[0.1, 0.78], [0.1, 0.81], [0.094, 0.835], [0.076, 0.858], [0.053, 0.876], [0.042, 0.888]], 36), alayna.skinM, 0, 0, 0, body).scale.z = 0.74;
-    let dressSkirt = null;
-    const dress = outfit(() => {
-      kidPart(lathe([[0.114, 0.575], [0.113, 0.61], [0.115, 0.64], [0.118, 0.67], [0.119, 0.7], [0.118, 0.73], [0.115, 0.76], [0.11, 0.79],
-        [0.104, 0.815], [0.099, 0.832]], 44), std({ map: gingham(4, 1.6, true), roughness: .85, side: THREE.DoubleSide }), 0, 0, 0, body).scale.z = 0.76;
-      // Falda fruncida en la cintura: se abre hacia la rodilla y lleva pliegues que crecen hacia el ruedo
-      {
-        const g = lathe([[0.116, 0.588], [0.13, 0.555], [0.148, 0.51], [0.166, 0.46], [0.18, 0.41], [0.19, 0.36], [0.196, 0.325], [0.198, 0.305]], 96);
-        const p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) {
-          const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (0.588 - y) / 0.283, k = 1 + 0.075 * t * Math.sin(Math.atan2(x, z) * 16);
-          p.setXYZ(i, x * k, y, z * k);
-        }
-        g.computeVertexNormals();
-        dressSkirt = kidPart(g, std({ map: gingham(9, 2.2), roughness: .85, side: THREE.DoubleSide }), 0, 0, 0, body);
-        dressSkirt.scale.z = 0.86;
-      }
-      // Vuelos de encaje calado (bordado inglés): un cono con ondas y agujeritos en flor, sobre cada hombro
-      const eyelet = tex(128, 64, g => {
-        g.fillStyle = '#F4F3F5'; g.fillRect(0, 0, 128, 64);
-        g.globalCompositeOperation = 'destination-out';
-        for (let x = 8; x < 128; x += 16) for (let y = 10; y < 64; y += 22) {
-          const ox = (y / 22 | 0) % 2 ? 8 : 0; g.beginPath(); g.ellipse(x + ox, y, 2.8, 4.2, 0, 0, Math.PI * 2); g.fill();
-          [0, 1, 2, 3, 4].forEach(k => { const a = k * 1.2566; g.beginPath(); g.arc(x + ox + Math.cos(a) * 6, y + Math.sin(a) * 6, 1.5, 0, Math.PI * 2); g.fill(); });
-        }
+    // La tela da la vuelta al cuerpo: n repeticiones alrededor y m por metro de alto, sin que se corte en los lados
+    const envuelve = (n, m) => (c, x, y, z) => { let a = Math.atan2(x, z); if (c !== 2 && z < 0 && a < 0) a += Math.PI * 2; return [a / (Math.PI * 2) * n, y * m]; };
+    const forro = color => { pantalon({ fin: 0.08, r0: 0.057, r1: 0.06, abre: 0, cad: 0.112, alto: 0.56, liso: true, color, mat: tela(punto, .3, { vertexColors: true }) }).castShadow = false; };   // el shortcito de abajo
+    const vuelo = grupo(body, 0, 0), dress = outfit(() => {
+      forro(0xF1F1F4);
+      camisa({ largo: 0.001, r0: 0.038, r1: 0.038, sisa: 0.047, perfil, ruedo: 0.515, curva: 0, cuelloR: 0.05, h: 0.0085, dobla: .7, uv: envuelve(4, 5.3), mat: tela(punto, .25, { map: gingham(1, 1, true), side: THREE.DoubleSide }) });
+      falda(vuelo, [[0.119, 0.6], [0.132, 0.572], [0.15, 0.52], [0.166, 0.47], [0.18, 0.42], [0.192, 0.37], [0.2, 0.33], [0.204, 0.3]], 15, 0.062, tela(punto, .2, { map: gingham(6, 1.6), side: THREE.DoubleSide }));
+      // Vuelos de encaje calado (bordado inglés): caen del tirante sobre el hombro, en ondas
+      const eyelet = tex(256, 128, g => {
+        g.fillStyle = '#F4F3F5'; g.fillRect(0, 0, 256, 128); g.globalCompositeOperation = 'destination-out';
+        for (let x = 16; x < 256; x += 32) for (let y = 24; y < 128; y += 40) { const ox = (y / 40 | 0) % 2 ? 16 : 0; [0, 1, 2, 3, 4].forEach(k => { const a = k * 1.2566; g.beginPath(); g.ellipse(x + ox + Math.cos(a) * 8, y + Math.sin(a) * 8, 4.2, 2.6, a, 0, 6.3); g.fill(); }); g.beginPath(); g.arc(x + ox, y, 2, 0, 6.3); g.fill(); }
+        for (let x = 0; x < 256; x += 16) { g.beginPath(); g.arc(x, 130, 6, 0, 6.3); g.fill(); }
       });
       eyelet.repeat.set(3, 1);
-      const ruffleM = std({ map: eyelet, roughness: .9, side: THREE.DoubleSide, alphaTest: 0.5, transparent: false });
-      arms.forEach(a => {
-        const g = new THREE.CylinderGeometry(0.043, 0.074, 0.075, 48, 2, true), p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) {
-          const x = p.getX(i), z = p.getZ(i), t = (0.0375 - p.getY(i)) / 0.075, k = 1 + 0.12 * t * Math.sin(Math.atan2(x, z) * 9);
-          p.setXYZ(i, x * k, p.getY(i), z * k);
-        }
-        g.computeVertexNormals();
-        kidPart(g, ruffleM, 0, -0.006, 0, a);
-        kidPart(new THREE.TorusGeometry(0.036, 0.009, 6, 18, Math.PI), std({ map: gingham(1, 0.4), roughness: .85 }), 0, 0.006, 0, a).rotation.y = Math.PI / 2;   // tirante
+      const encaje = std({ map: eyelet, roughness: .9, side: THREE.DoubleSide, alphaTest: 0.5 });
+      arms.forEach((a, i) => {
+        const s = i ? 1 : -1, g = new THREE.CylinderGeometry(0.04, 0.076, 0.07, 72, 5, true, -0.35 * Math.PI, 1.7 * Math.PI), p = g.attributes.position;
+        g.rotateY(s * Math.PI / 2 - 0.5 * Math.PI);
+        for (let q = 0; q < p.count; q++) { const x = p.getX(q), z = p.getZ(q), t = (0.035 - p.getY(q)) / 0.07, k = 1 + 0.15 * t * Math.sin(Math.atan2(x, z) * 9); p.setXYZ(q, x * k, p.getY(q) - 0.012 * t * t + 0.004 * t * Math.cos(Math.atan2(x, z) * 9), z * k); }
+        g.computeVertexNormals(); kidPart(g, encaje, -s * 0.004, 0.006, 0, a).rotation.z = s * 0.22;
       });
-      return { skirt: dressSkirt };
+      return { skirt: vuelo };
     });
-    // Zapatitos rosados de charol con una tirita sobre el empeine
+    // Zapatitos rosados de charol con la tirita y su botón
+    const rosa = std({ color: 0xE88FAA, roughness: .35, clearcoat: .8, clearcoatRoughness: .1 });
+    descalzo(false); zapatilla(rosa, (x, y, z) => elip3(x, y - 0.004, z - 0.026, 0.0235, 0.03, 0.052));
     feet.forEach(f => {
-      kidPart(footGeo(1, 0.01, 0.002, -0.049), kidMat(0xF3E6EA, { roughness: .6 }), 0, 0, 0, f);
-      const pink = kidMat(0xE88FAA, { roughness: .35, metalness: .05 });
-      kidPart(footGeo(0.95, 0.008, 0.012, -0.04), pink, 0, 0, 0, f);
-      kidPart(new THREE.TorusGeometry(0.03, 0.004, 6, 18, Math.PI), pink, 0, -0.03, 0.02, f).scale.set(1.05, 0.9, 1);
-      kidPart(new THREE.SphereGeometry(0.006, 8, 6), kidMat(0xFFF4F0), 0.028, -0.024, 0.02, f);
+      kidPart(footGeo(1, 0.008, 0.002, -0.0495), kidMat(0xF3E6EA, { roughness: .6 }), 0, 0, 0, f);
+      const c = kidPart(new THREE.TorusGeometry(0.0262, 0.0036, 8, 26, Math.PI), rosa, 0, -0.028, 0.026, f); c.scale.set(1.02, 0.92, 1.7);
+      kidPart(new THREE.SphereGeometry(0.0045, 12, 8), kidMat(0xFFF4F0, { roughness: .3 }), 0.026, -0.02, 0.026, f);
     });
-    // Pelo: un casco con raya al medio pegado a la cabeza (girado hacia atrás, así la frente queda despejada y atrás baja a la
-    // nuca) y encima mechones ondulados que caen por los lados y la espalda: atrás llegan a media espalda y a los lados se
-    // acomodan sobre los hombros y se abren en las puntas, más claras por el sol
-    const capTex = tex(256, 128, (g, w, h, r) => {
-      g.fillStyle = '#2E1C13'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 700; i++) { const x = r() * w; g.strokeStyle = r() < .5 ? 'rgba(90,60,40,.35)' : 'rgba(10,5,3,.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (r() - .5) * 6, h); g.stroke(); }
-      g.fillStyle = '#C48E6A'; g.fillRect(62, 0, 3, 40);                   // la raya, hacia la frente
-    }, 47);
-    const cap = kidPart(new THREE.SphereGeometry(0.106, 36, 20, 0, Math.PI * 2, 0, 1.48), std({ map: capTex, roughness: .6 }), 0, 0.002, -0.003, head);
-    cap.scale.set(1, 1.07, 1.03); cap.rotation.x = -0.6;
-    const r = rng(707), locks = [], dark = '#2A1A11', mid = '#3D2618', light = '#6A4428';
-    const addLocks = (n, from, to, R0, width, c0, c1) => {
-      for (let i = 0; i < n; i++) {
-        const a = (from + (to - from) * (i + r() * 0.6) / n) * Math.PI / 180, side = Math.abs(a) > 1.1;
-        const el = (side ? 0.1 : 0.55) + r() * 0.1, end = Math.abs(a) > 1.75 ? -0.1 : side ? -0.13 - r() * 0.025 : -0.2 - r() * 0.035;
-        const ph = r() * 6.3, pts = [];
-        for (let k = 0; k <= 10; k++) {
-          const s = k / 10, y0 = Math.sin(el) * R0 * 1.05, y = y0 + (end - y0) * s;
-          const onHead = y > 0 ? Math.sqrt(Math.max(0, R0 * R0 - (y / 1.05) ** 2)) : R0;
-          const R = (y > 0 ? onHead : R0) + 0.008 + R0 * 0.35 * s * s + 0.012 * Math.sin(s * 9 + ph) * s + (side ? 0.03 * s : 0);
-          const aa = a + 0.06 * Math.sin(s * 7 + ph);
-          pts.push([Math.sin(aa) * R, y, -Math.cos(aa) * R]);
-        }
-        locks.push(lock(pts, width * (0.8 + r() * 0.4), c0, c1, 0.35, 22, 8, 0.6));
-      }
-    };
-    addLocks(52, -122, 122, 0.108, 0.017, mid, light);                   // capa de afuera
-    addLocks(34, -105, 105, 0.1, 0.019, dark, mid);                      // capa de adentro, para que no se vea hueco
-    [[-1, 0.05], [1, 0.04]].forEach(([s, y]) => {                        // mechones sueltos junto a la cara
-      const pts = []; for (let k = 0; k <= 8; k++) { const t = k / 8; pts.push([s * (0.092 + 0.02 * t), y - 0.14 * t, 0.045 - 0.02 * t + 0.01 * Math.sin(t * 8)]); }
-      locks.push(lock(pts, 0.009, mid, light, 0.6, 16, 5));
-    });
-    alayna.hair = kidPart(mergeGeo(locks), hairMat(), 0, 0, 0, head);
-    // Lazo rosado arriba, un poco hacia atrás: dos orejas de satín, otras dos de tul más grandes y transparentes, el nudo y
-    // dos puntas que caen
+    // Pelo: peinado hacia atrás desde la frente y suelto en colochos, dos capas; las puntas más claras por el sol
+    casco('#2A1A12', 'rgba(126,82,54,.4)', 'rgba(10,5,3,.42)', 0.6, null);
+    const r = rng(707), T = [0x38231A, 0x452C1E, 0x573826, 0x6E472E].map(c => new THREE.Color(c)), H = new THREE.Color(0x1E120C);
+    const largo = cuelga(r, { n: 160, de: -114, a: 114, R0: 0.107, fin: A => A > 108 ? -0.2 : A > 65 ? -0.235 : -0.27, abre: A => A > 65 ? 0.045 : 0.05, r: 0.0075, w: 0.004, v: 5, tonos: T })
+      .concat(cuelga(r, { n: 44, de: -100, a: 100, R0: 0.097, fin: A => -0.2, abre: A => 0.03, r: 0.004, w: 0.012, v: 1.6, tonos: [H] }));
+    alayna.hair = kidPart(rizos(largo, 34, 3), peloM, 0, 0, 0, head);
+    // Lazo rosado arriba, un poco hacia atrás: dos orejas de satín con su doblez, otras dos de tul más grandes, el nudo y las puntas
     const bowParts = outfit(() => {
-      const bow = new THREE.Group(); bow.position.set(0, 0.118, -0.03); bow.rotation.x = -0.5; head.add(bow);
-      const satin = kidMat(0xE0527A, { roughness: .3, metalness: .1 }), tulle = std({ color: 0xF6A9BF, roughness: .8, transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false });
+      const bow = grupo(head, 0, 0.121, -0.03); bow.rotation.x = -0.5;
+      const satin = std({ color: 0xE0527A, roughness: .32, sheen: 1, sheenColor: new THREE.Color(0xFFB0C8), sheenRoughness: .3, side: THREE.DoubleSide }), tulle = std({ color: 0xF6A9BF, roughness: .8, transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false });
+      const oreja = (s, L, H, m) => kidPart(hoja(18, 8, (u, v) => { const a = u * Math.PI * 2, q = Math.sin(a / 2), w = (v - .5) * H * (.3 + .7 * q) * (1 + .1 * Math.sin(u * 19)); return [s * L * q * q, w + 0.004 * Math.sin(v * 9) * q, Math.sin(a) * 0.013]; }), m, 0, 0, 0, bow);
       [-1, 1].forEach(s => {
-        const l = kidPart(new THREE.TorusGeometry(0.022, 0.01, 8, 20), satin, s * 0.03, 0, 0, bow); l.scale.set(1.35, 0.9, 0.5); l.rotation.z = s * 0.3;
-        const t = kidPart(new THREE.SphereGeometry(0.036, 14, 10), tulle, s * 0.036, 0.004, -0.004, bow); t.scale.set(1.3, 0.9, 0.5); t.castShadow = false;
-        const tail = kidPart(new THREE.BoxGeometry(0.014, 0.05, 0.003), satin, s * 0.012, -0.03, 0.006, bow); tail.rotation.z = s * 0.35;
+        oreja(s, 0.052, 0.045, satin).rotation.z = s * 0.3; const t = oreja(s, 0.066, 0.062, tulle); t.rotation.z = s * 0.42; t.castShadow = false;
+        kidPart(hoja(8, 3, (u, v) => [s * (0.004 + 0.022 * u) + (v - .5) * (0.01 + 0.012 * u), -0.05 * u, 0.008 + 0.006 * Math.sin(u * 5)]), satin, 0, 0, 0, bow);
       });
-      kidPart(new THREE.SphereGeometry(0.014, 12, 10), satin, 0, 0, 0.002, bow).scale.set(1, 1.1, 0.8);
+      kidPart(new THREE.SphereGeometry(0.0115, 18, 12), satin, 0, 0, 0.002, bow).scale.set(1, 1.15, 0.95);
     });
+    const giro = grupo(body, 0, 0);
     alayna.outfits = {
       vestido: { parts: dress.parts.concat(bowParts.parts), skirt: dress.skirt },
-      // Traje de Gabby (foto ../alayna.jpg): camiseta de rayas negras y blancas de manga corta, tutú de tul azul sobre capas de
-      // colores (rojo, morado y azul) con la pretina azul, la diadema de orejitas de gato —blancas, la izquierda negra, con el
-      // adentro rosado brillante— y el bolsito de rayas de colores cruzado
+      // Traje de Gabby (alayna.jpg): camiseta de franjas anchas negras y blancas, falda de ondas de colores bajo el tul que va de rojo a
+      // morado y a azul, la pretina azul, la diadema de orejitas de gato con el adentro rosado brillante, las cintas de colores en el pelo y
+      // el bolsito de ondas de colores cruzado
       gabby: outfit(() => {
-        const stripes = tex(128, 128, g => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#F6F6F2' : '#1C1C1E'; g.fillRect(0, i * 16, 128, 16); } });
-        stripes.repeat.set(1, 2.2);
-        const teeM = kidMat(0xffffff, { map: stripes, roughness: .85 }), blackM = kidMat(0x1C1C1E, { roughness: .8 }), blueM = kidMat(0x2446B8, { roughness: .6 });
-        kidPart(lathe([[0.121, 0.565], [0.12, 0.59], [0.122, 0.62], [0.123, 0.65], [0.123, 0.68], [0.122, 0.71], [0.12, 0.74], [0.118, 0.77],
-          [0.114, 0.8], [0.104, 0.83], [0.084, 0.855], [0.06, 0.873], [0.046, 0.884]], 44), teeM, 0, 0, 0, body).scale.z = 0.76;
-        const trim = kidPart(new THREE.TorusGeometry(0.045, 0.007, 8, 28), blackM, 0, 0.879, 0, body); trim.rotation.x = Math.PI / 2; trim.scale.y = 0.8;
-        arms.forEach(a => {
-          kidPart(new THREE.SphereGeometry(0.046, 16, 12), teeM, 0, 0.004, 0, a);
-          kidPart(new THREE.CylinderGeometry(0.046, 0.05, 0.1, 16, 1, true), teeM, 0, -0.045, 0, a).material.side = THREE.DoubleSide;
-          kidPart(new THREE.TorusGeometry(0.0495, 0.0045, 6, 20), blackM, 0, -0.095, 0, a).rotation.x = Math.PI / 2;
-        });
-        // Tutú: la falda de colores con pliegues y, encima, el tul azul transparente con el ruedo en ondas. Los dos se mecen juntos
-        const tutu = new THREE.Group(); body.add(tutu);
-        const ruffled = (pts, amp, folds) => {
-          const g = lathe(pts, 96), p = g.attributes.position, top = pts[0][1], span = top - pts[pts.length - 1][1];
-          for (let i = 0; i < p.count; i++) {
-            const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (top - y) / span, k = 1 + amp * t * Math.sin(Math.atan2(x, z) * folds);
-            p.setXYZ(i, x * k, y, z * k);
-          }
-          g.computeVertexNormals(); return g;
-        };
-        const rainbow = tex(32, 256, g => {
-          const gr = g.createLinearGradient(0, 0, 0, 256);
-          gr.addColorStop(0, '#D93A5B'); gr.addColorStop(0.3, '#B03A8C'); gr.addColorStop(0.55, '#6A3FB0'); gr.addColorStop(0.8, '#2E4FB8'); gr.addColorStop(1, '#3F8FE0');
-          g.fillStyle = gr; g.fillRect(0, 0, 32, 256);
-        });
-        rainbow.wrapT = THREE.ClampToEdgeWrapping;
-        kidPart(ruffled([[0.118, 0.6], [0.15, 0.56], [0.19, 0.5], [0.22, 0.44], [0.235, 0.4], [0.24, 0.38]], 0.08, 18),
-          std({ map: rainbow, roughness: .85, side: THREE.DoubleSide }), 0, 0, 0, tutu).scale.z = 0.86;
-        const tulle = kidPart(ruffled([[0.125, 0.6], [0.165, 0.56], [0.21, 0.49], [0.245, 0.42], [0.262, 0.37], [0.268, 0.35]], 0.12, 13),
-          std({ color: 0x3A7BD5, roughness: .7, transparent: true, opacity: .42, side: THREE.DoubleSide, depthWrite: false }), 0, 0, 0, tutu);
-        tulle.scale.z = 0.86; tulle.castShadow = false;
-        const waist = kidPart(new THREE.TorusGeometry(0.121, 0.012, 8, 36), blueM, 0, 0.598, 0, tutu); waist.rotation.x = Math.PI / 2; waist.scale.y = 0.8;
-        // Diadema con orejitas de gato
-        const white = kidMat(0xF7F7F7, { roughness: .7 }), glitter = kidMat(0xE56FA8, { roughness: .25, metalness: .45, emissive: 0x401028, emissiveIntensity: .4 });
-        const band = kidPart(new THREE.TorusGeometry(0.118, 0.006, 6, 30, Math.PI), white, 0, 0.006, -0.012, head); band.rotation.x = -0.28;
-        [-1, 1].forEach(s => {
-          const ear = kidPart(new THREE.ConeGeometry(0.036, 0.066, 4), s > 0 ? blackM : white, s * 0.066, 0.13, -0.03, head);
-          ear.rotation.set(-0.28, Math.PI / 4, -s * 0.38); ear.scale.z = 0.35;
-          const inner = kidPart(new THREE.ConeGeometry(0.021, 0.042, 3), glitter, s * 0.064, 0.126, -0.019, head);
-          inner.rotation.set(-0.28, 0, -s * 0.38); inner.scale.z = 0.3;
-        });
-        // Bolsito de rayas de colores en la cadera derecha, colgado de una correa azul cruzada desde el hombro izquierdo
-        const stripesBag = tex(64, 64, g => { ['#F4C430', '#E53935', '#26A69A', '#43A047', '#1E88E5', '#F4C430'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * 11, 64, 11); }); });
-        const bag = kidPart(new THREE.BoxGeometry(0.11, 0.12, 0.032), kidMat(0xffffff, { map: stripesBag, roughness: .7 }), -0.13, 0.47, 0.215, body); bag.rotation.set(-0.2, 0.25, 0.12);
-        const strap = kidPart(new THREE.BoxGeometry(0.014, 0.42, 0.006), blueM, -0.012, 0.68, 0.15, body); strap.rotation.set(0.3, 0, -0.62);
-        return { skirt: tutu };
+        forro(0x2A2F86);
+        const franjas = tex(64, 128, g => { g.fillStyle = '#F6F6F2'; g.fillRect(0, 0, 64, 128); g.fillStyle = '#1A1A1C'; g.fillRect(0, 0, 64, 64); });
+        const blackM = kidMat(0x1C1C1E, { roughness: .85 }), blueM = std({ color: 0x2446B8, roughness: .4, sheen: 1, sheenColor: new THREE.Color(0x7A98FF), sheenRoughness: .35, side: THREE.DoubleSide });
+        const c = camisa({ largo: 0.112, r0: 0.045, r1: 0.051, perfil, hol: 0.003, ruedo: 0.52, curva: 0, cuelloR: 0.049, uv: envuelve(4, 15), mat: tela(punto, .3, { map: franjas, side: THREE.DoubleSide }) });
+        const trim = kidPart(new THREE.TorusGeometry(0.0515, 0.0085, 12, 44), blackM, 0, 0.8465 - PT, 0.004, torso); trim.rotation.x = Math.PI / 2 + 0.12; trim.scale.y = 0.95;
+        const ondas = (cs, w = 256, h = 256) => tex(w, h, g => cs.forEach((k, i) => { g.fillStyle = k; const y = i * h / cs.length; g.beginPath(); g.moveTo(0, h); g.lineTo(0, y); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + 5 * Math.sin(x / w * Math.PI * 4)); g.lineTo(w, h); g.fill(); }));
+        const arco = ondas(['#2446B8', '#C93A6B', '#3FB09A', '#1B3A4E', '#2F6FC4', '#1F2F86', '#5BA3DE', '#2C3BA8', '#7A4FC0', '#C8395C']); arco.wrapT = THREE.ClampToEdgeWrapping; arco.repeat.set(5, 1);
+        falda(giro, [[0.124, 0.6], [0.14, 0.565], [0.16, 0.51], [0.176, 0.45], [0.186, 0.4], [0.19, 0.37]], 13, 0.05, tela(punto, .2, { map: arco, side: THREE.DoubleSide }));
+        const degr = tex(32, 256, g => { const k = g.createLinearGradient(0, 0, 0, 256); [[1, '#E0383F'], [.8, '#C2408F'], [.58, '#6A3FC0'], [.32, '#2E62D8'], [0, '#2AA0E8']].forEach(([a, b]) => k.addColorStop(a, b)); g.fillStyle = k; g.fillRect(0, 0, 32, 256); }); degr.wrapT = THREE.ClampToEdgeWrapping;
+        const tul = std({ map: degr, roughness: .6, transparent: true, opacity: .4, side: THREE.DoubleSide, depthWrite: false });
+        falda(giro, [[0.127, 0.6], [0.152, 0.57], [0.19, 0.505], [0.222, 0.435], [0.243, 0.375], [0.25, 0.345]], 11, 0.1, tul, .86, false);
+        falda(giro, [[0.126, 0.6], [0.146, 0.565], [0.18, 0.5], [0.208, 0.435], [0.224, 0.385], [0.23, 0.36]], 14, 0.09, tul, .86, false);
+        kidPart(lathe([[0.121, 0.578], [0.1275, 0.583], [0.1285, 0.598], [0.1275, 0.613], [0.121, 0.618]], 60), blueM, 0, 0, 0, giro).scale.z = 0.83;
+        const white = kidMat(0xF7F7F7, { roughness: .9 }), brillo = std({ color: 0xE56FA8, roughness: .22, metalness: .5, emissive: 0x401028, emissiveIntensity: .4 });
+        const band = kidPart(new THREE.TorusGeometry(0.1185, 0.0062, 8, 40, Math.PI), white, 0, 0.006, -0.012, head); band.rotation.x = -0.28;
+        const orejita = (k, z, m, s) => { const sh = new THREE.Shape(); sh.moveTo(-0.03 * k, 0); sh.quadraticCurveTo(-0.03 * k, 0.05 * k, 0, 0.074 * k); sh.quadraticCurveTo(0.03 * k, 0.05 * k, 0.03 * k, 0); sh.quadraticCurveTo(0, -0.012 * k, -0.03 * k, 0);
+          const o = kidPart(new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 3, curveSegments: 10 }), m, s * 0.063, 0.103 + (k < 1 ? .008 : 0), -0.03 + z, head); o.rotation.set(-0.2, s * -0.15, -s * 0.42); };
+        [-1, 1].forEach(s => { orejita(1, 0, s > 0 ? blackM : white, s); orejita(.6, 0.0085, brillo, s); });
+        kidPart(rizos([[-1, 0.02, 0xD8293C], [-1, 0.045, 0x2FA7B4], [1, 0.02, 0xE8407A], [1, 0.05, 0x58B04A]].map(([s, z, k], i) => ({ g: new V3(0.02, -1, 0.01).normalize(), l: 0, r: 0.0035, w: 0.0026, v: 9, a: i, c: new THREE.Color(k),
+          eje: (t, p) => p.set(s * (0.108 + 0.03 * t), 0.045 - 0.23 * t, z + 0.045 * t) })), 60, 4), peloM, 0, 0, 0, head);
+        // Bolsito en la cadera derecha: la correa baja del hombro izquierdo a la pretina y sigue sobre el tul
+        correa(c, -1, 0.012, blueM, [0.075, 0.6]);
+        const x = -0.105, zc = c.frente(-0.075, 0.6); kidPart(hoja(10, 1, (u, v) => [-0.075 + (x + 0.012 + 0.075) * u + (v - .5) * 0.012, 0.603 - 0.1 * u, zc + 0.006 + (0.196 - zc) * Math.pow(u, .7)]), blueM, 0, 0, 0, body);
+        const bag = kidPart(estuche(0.1, 0.125, 0.018), kidMat(0xffffff, { map: ondas(['#4A8ED0', '#1C3B4A', '#74D0B0', '#E23A34', '#F0C64A'], 128, 128), roughness: .75 }), x, 0.445, 0.205, body); bag.rotation.set(-0.2, -0.32, 0.08);
+        kidPart(new THREE.SphereGeometry(0.005, 12, 8), white, 0, 0.042, 0.022, bag);
+        return { skirt: giro };
       }),
     };
     setOutfit(alayna, 'vestido');
@@ -4045,12 +3942,11 @@
      rosado adelante chiquito y atrás grande, short blanco de mezclilla deshilachado, el bolso turquesa cruzado y sandalias
      negras de tiras) y la de la playa (camiseta gris de Nirvana, licra negra, bolsito tejido, lentes de sol y zuecos negros) */
   function makeAmanda() {
-    const amanda = kidRig('Amanda', 0xE2B394, 1.18);
-    const { body, head, arms, legs, feet } = amanda;
-    head.scale.setScalar(0.9); head.position.y = 0.975;
-    const face = mood => faceTex('#E2B394', 'rgba(226,112,112,.5)', (g, soft) => {
+    const amanda = esculpe({ nombre: 'Amanda', piel: '#E2B394', escala: 1.18, cabeza: 1.0, cabezaY: 0.99, medias: false, labio: .8, iris: 0x4A2C18, abre: -0.36, largas: 1.4, linea: 0.0014, pestana: 0x160D08, rubor: 'rgba(226,112,112,.18)', brilloPelo: 0x6A4026 });
+    const { head, body, feet, skinM, kit } = amanda, { grupo, torso, PT, caras, camisa, pantalon, tela, punto, sarga, zapatilla, descalzo, correa, cuelga, casco, peloM, rizos } = kit;
+    caras(['normal', 'feliz', 'sorpresa'], (mood, g, soft) => {
       const up = mood === 'sorpresa' ? 0.006 : 0;
-      [-1, 1].forEach(s => brow(g, s, 0.036, 0.046 + up, 50, mood === 'sorpresa' ? 10 : 5, '#2A1810', 5, 35));   // cejas oscuras, casi rectas
+      [-1, 1].forEach(s => brow(g, s, 0.036, 0.043 + up, 62, mood === 'sorpresa' ? 8 : 4, '#2A1810', 4.2, 35));   // cejas oscuras, casi rectas
       const [mx, my] = facePx(0, -0.047);
       soft(mx, my + 28, 22, 'rgba(120,50,45,.1)');
       if (mood === 'sorpresa') {
@@ -4073,145 +3969,66 @@
       g.strokeStyle = 'rgba(100,40,36,.55)'; g.lineWidth = 2; g.beginPath(); g.moveTo(mx - 24, my + 0.5); g.quadraticCurveTo(mx, my + 3.5, mx + 24, my + 0.5); g.stroke();
       g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.ellipse(mx + 3, my + 9, 6, 1.8, 0, 0, Math.PI * 2); g.fill();
     });
-    amanda.faces = { normal: face('normal'), feliz: face('feliz'), sorpresa: face('sorpresa') };
-    amanda.faceMat = std({ map: amanda.faces.normal, roughness: .6 }); amanda.mood = 'normal';
-    kidPart(headGeo(0.005), amanda.faceMat, 0, 0, 0, head);
-    amanda.eyes = [-1, 1].map(s => kidEye(head, s, { iris: 0x4A2C18, skinM: amanda.skinM, lash: 0x160D08, lashW: 0.0015, lashes: true, open: -0.5 }));
-    kidPart(lathe([[0.1, 0.78], [0.1, 0.81], [0.094, 0.835], [0.076, 0.858], [0.053, 0.876], [0.042, 0.888]], 36), amanda.skinM, 0, 0, 0, body).scale.z = 0.74;
-    // Camiseta ancha (las dos mudas): larga hasta arriba del muslo y con manga hasta cerca del codo
-    const tee = (map, color) => {
-      const m = kidMat(0xffffff, { map, roughness: .92 }), trimM = kidMat(color, { roughness: .92 });
-      const torso = kidPart(lathe([[0.142, 0.44], [0.139, 0.47], [0.135, 0.5], [0.131, 0.53], [0.129, 0.56], [0.129, 0.6], [0.13, 0.64], [0.131, 0.68],
-        [0.13, 0.72], [0.127, 0.75], [0.123, 0.78], [0.115, 0.81], [0.101, 0.835], [0.081, 0.858], [0.058, 0.874], [0.046, 0.884]], 48), m, 0, 0, 0, body);
-      torso.rotation.y = Math.PI; torso.scale.z = 0.76;                        // el centro del lienzo, adelante
-      const collar = kidPart(new THREE.TorusGeometry(0.046, 0.007, 8, 28), trimM, 0, 0.879, 0, body); collar.rotation.x = Math.PI / 2; collar.scale.y = 0.8;
-      arms.forEach(a => {
-        kidPart(new THREE.SphereGeometry(0.052, 16, 12), trimM, 0, 0.004, 0, a);
-        kidPart(new THREE.CylinderGeometry(0.052, 0.06, 0.15, 16, 1, true), trimM, 0, -0.07, 0, a).material.side = THREE.DoubleSide;
-      });
-    };
-    const shorts = (m, len, r) => {
-      kidPart(lathe([[0.126, 0.43], [0.128, 0.46], [0.128, 0.5], [0.126, 0.53]], 36), m, 0, 0, 0, body).scale.z = 0.72;
-      legs.forEach(l => kidPart(new THREE.CylinderGeometry(r, r, len, 16, 1, true), m, 0, 0.02 - len / 2, 0, l).material.side = THREE.DoubleSide);
-    };
-    // Bolso cruzado: la correa de un hombro a la cadera del otro lado (s = 1: del hombro derecho a la cadera izquierda)
-    const crossBag = (s, bagGeo, bagM, strapM, strapW) => {
-      const bag = kidPart(bagGeo, bagM, s * 0.112, 0.47, 0.19, body); bag.rotation.set(-0.2, -s * 0.3, -s * 0.1);
-      const strap = kidPart(new THREE.BoxGeometry(strapW, 0.43, 0.006), strapM, s * 0.012, 0.68, 0.152, body); strap.rotation.set(0.3, 0, s * 0.62);
-      return bag;
-    };
-    // De la casa (../amanda.jpeg y ../amanda1.jpeg)
-    const casa = outfit(() => {
-      const t = tex(512, 256, (g, w, h, r) => {
-        g.fillStyle = '#30353F'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, r, 2600, ['rgba(255,255,255,.04)', 'rgba(0,0,0,.18)'], [1, 2]);
-        const pink = '#F2A9C9';
-        // Adelante, en el pecho a la izquierda de ella: una carita en un cuadrito y "Smiley" en letra de mano
-        g.strokeStyle = g.fillStyle = pink; g.lineWidth = 2.5; g.strokeRect(282, 62, 22, 18);
-        [288, 298].forEach(x => { g.beginPath(); g.arc(x, 69, 1.8, 0, Math.PI * 2); g.fill(); });
-        g.beginPath(); g.arc(293, 72, 5, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
-        g.font = 'italic bold 15px Georgia, serif'; g.fillText('Smiley', 280, 98);
-        // Atrás (en las orillas del lienzo): letras grandes, estrellitas y un osito de trazo
-        const back = x0 => {
-          g.save(); g.translate(x0, 0);
-          g.font = 'bold 44px Georgia, serif'; g.textAlign = 'center'; g.fillText('SMILEY', 0, 70);
-          g.font = 'italic 20px Georgia, serif'; g.fillText('icons', -20, 100);
-          [[62, 48], [74, 72], [-66, 56]].forEach(([x, y]) => { g.save(); g.translate(x, y); g.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5, R = k % 2 ? 3 : 8; g.lineTo(Math.sin(a) * R, -Math.cos(a) * R); } g.closePath(); g.fill(); g.restore(); });
-          g.lineWidth = 3; g.beginPath(); g.arc(0, 175, 30, 0, Math.PI * 2); g.stroke();              // el osito
-          [-24, 24].forEach(x => { g.beginPath(); g.arc(x, 148, 10, 0, Math.PI * 2); g.stroke(); });
-          g.beginPath(); g.arc(0, 150, 18, 0, Math.PI * 2); g.stroke();
-          [-7, 7].forEach(x => { g.beginPath(); g.arc(x, 146, 2.2, 0, Math.PI * 2); g.fill(); });
-          [-36, 36].forEach(x => { g.beginPath(); g.arc(x, 195, 9, 0, Math.PI * 2); g.stroke(); });
-          g.restore();
-        };
-        back(0); back(w);
+    // Camiseta ancha (las dos mudas): larga hasta arriba del muslo y con manga hasta cerca del codo. pinta dibuja sobre un lienzo con el
+    // frente, un pedazo liso y la espalda, en las medidas del lienzo viejo (512 × 256 alrededor del cuerpo, el centro en 256)
+    const perfil = kit.curva([[0.42, 0.141], [0.5, 0.136], [0.6, 0.131], [0.7, 0.125], [0.77, 0.115], [0.8, 0.105], [0.84, 0.092]]);
+    const tee = (fondo, borde, frente, espalda) => {
+      const t = tex(1536, 512, (g, w, h, r) => {
+        g.fillStyle = fondo; g.fillRect(0, 0, w, h); speckle(g, w, h, r, 9000, ['rgba(255,255,255,.035)', 'rgba(0,0,0,.14)'], [1, 2.4]);
+        const en = (cx, f) => { if (!f) return; g.save(); g.translate(cx, -41); g.scale(1.87, 1.87); g.translate(-256, 0); f(g); g.restore(); }; en(256, frente); en(1280, espalda);
       }, 71);
-      t.wrapT = THREE.ClampToEdgeWrapping;
-      tee(t, 0x2B3039);
-      // Short blanco de mezclilla, con el ruedo deshilachado
-      const denim = tex(128, 64, (g, w, h, r) => { g.fillStyle = '#EEF0EE'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(150,165,175,.18)'; for (let i = -h; i < w; i += 3) { g.beginPath(); g.moveTo(i, h); g.lineTo(i + h, 0); g.stroke(); } }, 72);
-      shorts(kidMat(0xffffff, { map: denim, roughness: .9 }), 0.13, 0.071);
-      const fringe = tex(128, 16, (g, w, h, r) => { for (let x = 0; x < w; x += 2) { g.fillStyle = '#F4F4F2'; g.fillRect(x, 0, 1.4, 4 + r() * 12); } }, 73);
-      legs.forEach(l => { const m = kidPart(new THREE.CylinderGeometry(0.072, 0.074, 0.018, 16, 1, true), kidMat(0xffffff, { map: fringe, alphaTest: 0.5, side: THREE.DoubleSide }), 0, -0.117, 0, l); m.castShadow = false; });
-      // Bolso turquesa para el celular, de la correa ancha
-      const teal = kidMat(0x2E8C95, { roughness: .5 });
-      const bag = crossBag(1, new THREE.BoxGeometry(0.07, 0.12, 0.035), teal, teal, 0.03);
-      kidPart(new THREE.BoxGeometry(0.004, 0.1, 0.037), kidMat(0x1F6B72, { roughness: .4 }), 0.03, 0, 0, bag);    // el zíper
-      // Sandalias negras de plataforma con tiras
-      const black = kidMat(0x1A1A1C, { roughness: .6 });
-      feet.forEach(ft => {
-        kidPart(footGeo(1.02, 0.022, 0.003, -0.05), black, 0, 0, 0, ft);
-        kidPart(footGeo(0.92, 0.02, 0.008, -0.03), amanda.skinM, 0, 0, 0, ft);
-        [[0.0, 0.034, -0.014], [0.038, 0.031, -0.024], [0.074, 0.027, -0.03]].forEach(([z, R, y]) => {
-          const st = kidPart(new THREE.TorusGeometry(R, 0.005, 6, 18, Math.PI), black, 0, y, z, ft); st.scale.set(1.05, 0.9, 1.6);
-        });
-      });
-    });
-    // De la playa (../amanda2.jpeg)
-    const playa = outfit(() => {
-      const t = tex(512, 256, (g, w, h, r) => {
-        g.fillStyle = '#44464A'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, r, 3200, ['rgba(255,255,255,.05)', 'rgba(0,0,0,.16)'], [1, 3]);
-        g.fillStyle = g.strokeStyle = '#E9E6DF'; g.textAlign = 'center';
-        g.font = 'bold 34px Impact, "Arial Black", sans-serif'; g.fillText('NIRVANA', 256, 62);
-        const cx = 256, cy = 112; g.lineWidth = 4;
-        g.beginPath(); g.arc(cx, cy, 36, 0, Math.PI * 2); g.stroke();                     // la carita con los ojos en X y la lengua
-        [-13, 13].forEach(dx => { g.beginPath(); g.moveTo(cx + dx - 6, cy - 16); g.lineTo(cx + dx + 6, cy - 4); g.moveTo(cx + dx + 6, cy - 16); g.lineTo(cx + dx - 6, cy - 4); g.stroke(); });
-        g.beginPath(); g.moveTo(cx - 22, cy + 6); g.quadraticCurveTo(cx - 8, cy + 24, cx + 6, cy + 16); g.quadraticCurveTo(cx + 16, cy + 10, cx + 24, cy + 2); g.stroke();
-        g.beginPath(); g.ellipse(cx + 6, cy + 22, 6, 8, 0.3, 0, Math.PI); g.stroke();
-        g.font = 'bold 26px Impact, "Arial Black", sans-serif'; g.fillText('NEVERMIND', 256, 180);
-      }, 74);
-      t.wrapT = THREE.ClampToEdgeWrapping;
-      tee(t, 0x404246);
-      shorts(kidMat(0x151517, { roughness: .45 }), 0.17, 0.056);                         // licra negra
-      // Bolsito tejido de colores, de un cordón negro, en la cadera derecha
-      const woven = tex(64, 64, g => { ['#6B3A1E', '#E8DCC0', '#A0302A', '#1C1A18', '#C98B3A', '#E8DCC0', '#6B3A1E'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * 9.2, 64, 9.2); }); g.fillStyle = '#1C1A18'; for (let x = 0; x < 64; x += 8) { g.beginPath(); g.moveTo(x, 36); g.lineTo(x + 4, 30); g.lineTo(x + 8, 36); g.fill(); } });
-      const pouch = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 20); pouch.rotateX(Math.PI / 2);
-      crossBag(-1, pouch, kidMat(0xffffff, { map: woven, roughness: .85 }), kidMat(0x151517, { roughness: .6 }), 0.007);
-      // Lentes de sol negros, de gato
-      const lensM = kidMat(0x0E0F12, { roughness: .08, metalness: .4 }), frameM = kidMat(0x111114, { roughness: .3 });
-      [-1, 1].forEach(s => {
-        const l = kidPart(new THREE.SphereGeometry(0.026, 18, 12), lensM, s * 0.036, 0.016, 0.1, head); l.scale.set(1.35, 0.95, 0.3); l.rotation.z = -s * 0.18;   // de gato: suben hacia afuera
-        const tp = kidPart(new THREE.BoxGeometry(0.006, 0.006, 0.095), frameM, s * 0.066, 0.02, 0.052, head); tp.rotation.y = s * 0.2;
-      });
-      kidPart(new THREE.BoxGeometry(0.02, 0.005, 0.006), frameM, 0, 0.022, 0.108, head);
-      // Zuecos negros de suela gruesa
-      const clog = kidMat(0x1C1C1F, { roughness: .55 });
-      feet.forEach(ft => { kidPart(footGeo(1.05, 0.026, 0.004, -0.05), clog, 0, 0, 0, ft); kidPart(footGeo(0.98, 0.024, 0.014, -0.026), clog, 0, 0, 0, ft); });
-    });
-    // Pelo rizado larguísimo: el casco con la raya y encima mechones en tirabuzón, que atrás llegan a media espalda y
-    // adelante caen sobre los hombros; las puntas más claras
-    const capTex = tex(256, 128, (g, w, h, r) => {
-      g.fillStyle = '#24160F'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 700; i++) { const x = r() * w; g.strokeStyle = r() < .5 ? 'rgba(92,60,38,.35)' : 'rgba(10,5,3,.35)'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (r() - .5) * 10, h); g.stroke(); }
-      g.fillStyle = '#BE8A6A'; g.fillRect(60, 0, 3, 36);
-    }, 75);
-    const cap = kidPart(new THREE.SphereGeometry(0.108, 36, 20, 0, Math.PI * 2, 0, 1.5), std({ map: capTex, roughness: .6 }), 0, 0.003, -0.004, head);
-    cap.scale.set(1.04, 1.08, 1.05); cap.rotation.x = -0.72;                 // la frente despejada, el pelo para atrás
-    const r = rng(808), locks = [], dark = '#170E09', mid = '#2A1A10', light = '#4E301D';
-    const addCurls = (n, from, to, R0, width, c0, c1) => {
-      for (let i = 0; i < n; i++) {
-        const a = (from + (to - from) * (i + r() * 0.6) / n) * Math.PI / 180, A = Math.abs(a) * 180 / Math.PI;
-        const el = (A > 70 ? 0.15 : 0.55) + r() * 0.1;
-        const end = A > 112 ? -0.26 - r() * 0.12 : A > 70 ? -0.34 - r() * 0.08 : -0.42 - r() * 0.08;
-        const ph = r() * 6.3, fq = 36 + r() * 10, pts = [];
-        for (let k = 0; k <= 22; k++) {
-          const q = k / 22, y0 = Math.sin(el) * R0 * 1.05, y = y0 + (end - y0) * q;
-          const onHead = y > 0 ? Math.sqrt(Math.max(0, R0 * R0 - (y / 1.05) ** 2)) : R0;
-          const R = (y > 0 ? onHead : R0) + 0.01 + R0 * 0.45 * q * q + (A > 70 ? 0.07 * q : 0.02 * q);
-          const cr = 0.009 * Math.min(1, q * 2.5), aa = a + 0.08 * Math.sin(q * 4 + ph);
-          pts.push([Math.sin(aa) * R + cr * Math.cos(q * fq + ph), y + cr * 0.4 * Math.sin(q * fq * 0.5 + ph), -Math.cos(aa) * R + cr * Math.sin(q * fq + ph)]);
-        }
-        locks.push(lock(pts, width * (0.8 + r() * 0.4), c0, c1, 0.5, 60, 6));
-      }
+      const c = camisa({ largo: 0.15, r0: 0.051, r1: 0.062, hol: 0.003, perfil, ruedo: 0.43, cuelloR: 0.0455, mat: tela(punto, .35, { map: t, side: THREE.DoubleSide }),
+        uv: (c, x, y, z) => [(c === 0 ? 0.5 + x / 0.42 : c === 1 ? 2.5 - x / 0.42 : 1.5 + (c === 2 ? z : x) / 0.9) / 3, (y - 0.43) / 0.42] });
+      const k = kidPart(new THREE.TorusGeometry(0.0485, 0.0085, 12, 44), kidMat(borde, { roughness: .92 }), 0, 0.8475 - PT, 0.004, torso); k.rotation.x = Math.PI / 2 + 0.12; k.scale.y = 0.95;
+      return c;
     };
-    addCurls(90, -130, 130, 0.108, 0.015, mid, light);                  // capa de afuera
-    addCurls(50, -112, 112, 0.098, 0.022, dark, mid);                   // capa de adentro, para que no se vea hueco
-    [[-1, 0.06], [1, 0.05]].forEach(([s, y]) => {                       // rizos sueltos junto a la cara
-      const pts = []; for (let k = 0; k <= 14; k++) { const q = k / 14; pts.push([s * (0.094 + 0.03 * q) + 0.008 * Math.cos(q * 22), y - 0.2 * q, 0.05 - 0.015 * q + 0.008 * Math.sin(q * 22)]); }
-      locks.push(lock(pts, 0.01, mid, light, 0.6, 40, 5));
+    // De la casa: camiseta azul oscuro con el estampado rosado, short blanco de mezclilla deshilachado, bolso turquesa y sandalias
+    const casa = outfit(() => {
+      const c = tee('#30353F', 0x2B3039, g => {
+        g.strokeStyle = g.fillStyle = '#F2A9C9'; g.lineWidth = 2.5; g.strokeRect(270, 62, 22, 18);
+        [276, 286].forEach(x => { g.beginPath(); g.arc(x, 69, 1.8, 0, Math.PI * 2); g.fill(); });
+        g.beginPath(); g.arc(281, 72, 5, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); g.font = 'italic bold 15px Georgia, serif'; g.fillText('Smiley', 258, 98);
+      }, g => {
+        g.strokeStyle = g.fillStyle = '#F2A9C9'; g.translate(256, 0); g.font = 'bold 38px Georgia, serif'; g.textAlign = 'center'; g.fillText('SMILEY', 0, 70); g.font = 'italic 20px Georgia, serif'; g.fillText('icons', -20, 100);
+        [[52, 100], [70, 88], [-60, 108]].forEach(([x, y]) => { g.save(); g.translate(x, y); g.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5, R = k % 2 ? 3 : 8; g.lineTo(Math.sin(a) * R, -Math.cos(a) * R); } g.closePath(); g.fill(); g.restore(); });
+        g.lineWidth = 3; g.beginPath(); g.arc(0, 175, 30, 0, Math.PI * 2); g.stroke();                       // el osito
+        [-24, 24].forEach(x => { g.beginPath(); g.arc(x, 140, 9, 0, Math.PI * 2); g.stroke(); }); g.beginPath(); g.arc(0, 150, 18, 0, Math.PI * 2); g.stroke();
+        [-7, 7].forEach(x => { g.beginPath(); g.arc(x, 146, 2.2, 0, Math.PI * 2); g.fill(); }); [-36, 36].forEach(x => { g.beginPath(); g.arc(x, 195, 9, 0, Math.PI * 2); g.stroke(); });
+      });
+      pantalon({ fin: 0.122, r0: 0.064, r1: 0.07, abre: 0.02, color: 0xE9ECEC, hilo: 0xFFFFFF, mat: tela(sarga, .55, { vertexColors: true, side: THREE.DoubleSide }) });
+      const teal = kidMat(0x2E8C95, { roughness: .5, side: THREE.DoubleSide }); correa(c, 1, 0.026, teal, [0.105, 0.5]);
+      const bag = kidPart(estuche(0.06, 0.11, 0.026), teal, 0.108, 0.46, c.frente(0.105, 0.47) + 0.006, body); bag.rotation.set(-0.05, 0.55, 0);
+      kidPart(new THREE.BoxGeometry(0.052, 0.003, 0.004), kidMat(0x9FC9CC, { roughness: .3, metalness: .7 }), 0, 0.034, 0.029, bag);
+      descalzo(); const black = kidMat(0x1A1A1C, { roughness: .6 });
+      feet.forEach(ft => { kidPart(footGeo(1.02, 0.014, 0.003, -0.058), black, 0, 0, 0, ft); [[0.004, 0.03, -0.018, 1.02], [0.04, 0.0305, -0.026, 1.02], [0.074, 0.0335, -0.0335, 0.62]].forEach(([z, R, y, q]) => kidPart(new THREE.TorusGeometry(R, 0.0042, 8, 26, Math.PI), black, 0, y, z, ft).scale.set(1.04, q, 1.9)); });
     });
-    amanda.hair = kidPart(mergeGeo(locks), hairMat(), 0, 0, 0, head);
+    // De la playa: camiseta gris de Nirvana, licra negra, bolsito tejido, lentes de sol y zuecos negros
+    const playa = outfit(() => {
+      const c = tee('#44464A', 0x404246, g => {
+        g.fillStyle = g.strokeStyle = '#E9E6DF'; g.textAlign = 'center'; g.font = 'bold 34px Impact, "Arial Black", sans-serif'; g.fillText('NIRVANA', 256, 78);
+        const cx = 256, cy = 128; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 36, 0, Math.PI * 2); g.stroke();                     // la carita con los ojos en X y la lengua
+        [-13, 13].forEach(dx => { g.beginPath(); g.moveTo(cx + dx - 6, cy - 16); g.lineTo(cx + dx + 6, cy - 4); g.moveTo(cx + dx + 6, cy - 16); g.lineTo(cx + dx - 6, cy - 4); g.stroke(); });
+        g.beginPath(); g.moveTo(cx - 22, cy + 6); g.quadraticCurveTo(cx - 8, cy + 24, cx + 6, cy + 16); g.quadraticCurveTo(cx + 16, cy + 10, cx + 24, cy + 2); g.stroke(); g.beginPath(); g.ellipse(cx + 6, cy + 22, 6, 8, 0.3, 0, Math.PI); g.stroke();
+        g.font = 'bold 26px Impact, "Arial Black", sans-serif'; g.fillText('NEVERMIND', 256, 196);
+      });
+      pantalon({ fin: 0.165, r0: 0.0575, r1: 0.0535, abre: 0, cad: 0.12, liso: true, arruga: .2, color: 0x17171A, mat: tela(punto, .15, { vertexColors: true, roughness: .5, side: THREE.DoubleSide }) });
+      const woven = tex(128, 128, (g, w, h, r) => { ['#6B3A1E', '#E8DCC0', '#A0302A', '#1C1A18', '#C98B3A', '#E8DCC0', '#6B3A1E'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * 18.4, 128, 18.4); }); g.fillStyle = '#1C1A18'; for (let x = 0; x < 128; x += 16) { g.beginPath(); g.moveTo(x, 72); g.lineTo(x + 8, 60); g.lineTo(x + 16, 72); g.fill(); } speckle(g, w, h, r, 1500, ['rgba(0,0,0,.18)', 'rgba(255,255,255,.14)'], [1, 3]); });
+      correa(c, -1, 0.0065, kidMat(0x151517, { roughness: .6, side: THREE.DoubleSide }), [0.105, 0.5]);
+      const pouch = kidPart(estuche(0.085, 0.085, 0.02, 0.036), kidMat(0xffffff, { map: woven, roughness: .9 }), -0.11, 0.46, c.frente(-0.105, 0.47) + 0.006, body); pouch.rotation.set(-0.05, -0.55, 0);
+      const lensM = std({ color: 0x0E0F12, roughness: .06, clearcoat: 1 }), frameM = kidMat(0x111114, { roughness: .3 });
+      [-1, 1].forEach(s => {
+        const l = kidPart(new THREE.SphereGeometry(0.025, 24, 16), lensM, s * 0.036, 0.015, 0.0985, head); l.scale.set(1.32, 0.92, 0.28); l.rotation.set(0, s * 0.28, -s * 0.18);   // de gato: suben hacia afuera
+        const tp = kidPart(new THREE.BoxGeometry(0.005, 0.006, 0.1), frameM, s * 0.083, 0.02, 0.042, head); tp.rotation.y = -s * 0.24;
+      });
+      kidPart(new THREE.BoxGeometry(0.018, 0.005, 0.005), frameM, 0, 0.021, 0.108, head);
+      descalzo(false); zapatilla(kidMat(0x1C1C1F, { roughness: .5 }), (x, y, z) => elip3(x, y - 0.012, z + 0.012, 0.03, 0.036, 0.05), 0.002); feet.forEach(ft => kidPart(footGeo(1.05, 0.016, 0.004, -0.058), kidMat(0x1C1C1F, { roughness: .6 }), 0, 0, 0, ft));
+    });
+    // Pelo rizado larguísimo: peinado hacia atrás desde la frente y encima tirabuzones que atrás llegan a media espalda y adelante caen
+    // sobre los hombros; las puntas más claras
+    casco('#20130D', 'rgba(104,68,44,.38)', 'rgba(8,4,2,.42)', 0.68, '#B98666');
+    const r = rng(808), T = [0x2B1A12, 0x382317, 0x482D1D, 0x5D3A25].map(c => new THREE.Color(c));
+    amanda.hair = kidPart(rizos(cuelga(r, { n: 112, de: -114, a: 114, R0: 0.1085, fin: A => A > 110 ? -0.27 : A > 68 ? -0.33 : -0.39, abre: A => A > 68 ? 0.06 : 0.055, r: 0.0098, w: 0.0056, v: 7.5, tonos: T })
+      .concat(cuelga(r, { n: 40, de: -100, a: 100, R0: 0.099, fin: A => A > 68 ? -0.27 : -0.33, abre: A => 0.04, r: 0.006, w: 0.013, v: 3, tonos: [new THREE.Color(0x170E09)] })), 50, 4), peloM, 0, 0, 0, head);
     amanda.act = 'dance';                                               // su botón de Hola la pone a bailar
     amanda.outfits = { casa, playa };
     setOutfit(amanda, 'casa');
@@ -4229,23 +4046,6 @@
      (la foto en la sala). Su botón de acción (act = 'angry') la hace enojarse: se pone roja, aprieta los puños, patea el
      piso y le sale humo de las orejas (ver playStep y steamStep) */
   const bump = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
-  // Torso de adulta: un torno girado media vuelta (así el centro del lienzo queda adelante), achatado de adelante hacia atrás
-  // (depth) y con lo que sobresale según el ángulo a (0 = adelante) y la altura y. La costura de atrás se empareja
-  function adultTorso(pts, depth, bulge, seg = 64) {
-    const g = lathe(pts, seg); g.rotateY(Math.PI);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + bulge(Math.atan2(x, z), y) / (Math.hypot(x, z) || 1);
-      p.setXYZ(i, x * k, y, z * k * depth);
-    }
-    g.computeVertexNormals();
-    const n = g.attributes.normal, rows = pts.length, v = new V3();
-    for (let j = 0; j < rows; j++) {
-      const b = seg * rows + j; v.set(n.getX(j) + n.getX(b), n.getY(j) + n.getY(b), n.getZ(j) + n.getZ(b)).normalize();
-      n.setXYZ(j, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z);
-    }
-    return g;
-  }
   // Lo que sobresale del torso de Maritza (en metros del esqueleto): el busto en dos bultos a ±26° del frente, que la blusa
   // deja caer hasta la panza (fall), la panza y las nalgas
   const fullFigure = (bust, belly, seat, fall = 0.042) => (a, y) => {
@@ -4254,32 +4054,17 @@
       + belly * bump(y, 0.6, 0.085) * f * f + seat * bump(y, 0.475, 0.065) * b * b;
   };
   function makeMaritza() {
-    const m = kidRig('Maritza', 0xC38F6F, 1.48);
-    const { body, head, arms, elbows, legs, knees, feet } = m;
-    Object.assign(m, { adult: true, act: 'angry', r: 0.17, armOut: 0.26, waddle: 0.045, stride: 1.2, walk: 1.2, run: 1.9, jumpV: 2.2,
-      stepPitch: 0.72, lookH: 1.55, camUp: 1.35, poseUp: 0.3, squint: 0.25 });
-    // Proporciones de adulta: la cabeza más chica y angosta, los hombros más arriba, los brazos más largos (1.2) y abiertos
-    // por el cuerpo, y las piernas más separadas por la cadera ancha
-    head.scale.set(0.64, 0.7, 0.68); head.position.y = 0.968;
-    arms.forEach((a, i) => { const s = i ? 1 : -1; a.position.set(s * 0.135, 0.845, 0); a.scale.setScalar(1.2); a.rotation.z = s * m.armOut; });
-    legs.forEach((l, i) => { l.position.x = (i ? 1 : -1) * 0.074; });
+    const m = esculpe({ nombre: 'Maritza', piel: '#C38F6F', escala: 1.48, cabeza: [0.8, 0.84, 0.81], cabezaY: 0.98, hombro: 0.13, hombroY: 0.828, cadera: 0.074, brazo: 1.2, grueso: 0.0085, hundido: 0.013, muslo: 0.012, cuello: 0.05, escotado: true, adulta: true,
+      nariz: 1.32, labio: .5, cachete: 0.0105, iris: 0x24160E, abre: -0.24, ojo: .84, oreja: 1.2, largas: .65, linea: 0.0011, pestana: 0x1C130E, armOut: 0.26, rubor: 'rgba(180,85,70,.16)', brilloPelo: 0x4A4440, asperoPelo: .78 });
+    const { body, head, arms, elbows, legs, feet, kit } = m, { ss, grupo, torso, PT, caras, camisa, pantalon, tela, punto, sarga, hoja, tenis, casco, peloM, rizos } = kit;
+    Object.assign(m, { adult: true, act: 'angry', r: 0.17, waddle: 0.045, stride: 1.2, walk: 1.2, run: 1.9, jumpV: 2.2, stepPitch: 0.72, lookH: 1.55, camUp: 1.35, poseUp: 0.3, squint: 0.25 });
     const skin = m.skinM;
-    kidPart(new THREE.CylinderGeometry(0.05, 0.057, 0.11, 18), skin, 0, 0.885, 0, body);                      // cuello grueso
-    arms.forEach((a, i) => {                                            // brazos llenos y la mano de adulta
-      kidPart(new THREE.SphereGeometry(0.042, 14, 10), skin, 0, -0.004, 0, a);
-      kidPart(new THREE.CylinderGeometry(0.044, 0.034, 0.17, 16), skin, 0, -0.085, 0, a);
-      kidPart(new THREE.SphereGeometry(0.036, 12, 9), skin, 0, 0, 0, elbows[i]);
-      kidPart(new THREE.CylinderGeometry(0.033, 0.026, 0.15, 16), skin, 0, -0.075, 0, elbows[i]);
-      kidPart(new THREE.SphereGeometry(0.032, 14, 10), skin, 0, -0.186, 0.004, elbows[i]).scale.set(0.62, 1.2, 0.9);
-    });
     // Reloj plateado en la muñeca izquierda
-    const silver = kidMat(0xC9CCD1, { roughness: .25, metalness: .8 });
-    kidPart(new THREE.TorusGeometry(0.0275, 0.0045, 6, 20), silver, 0, -0.143, 0, elbows[1]).rotation.x = Math.PI / 2;
-    kidPart(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 18), silver, 0.029, -0.143, 0, elbows[1]).rotation.z = Math.PI / 2;
-    kidPart(new THREE.CylinderGeometry(0.0095, 0.0095, 0.002, 18), kidMat(0x2A2D33, { roughness: .1 }), 0.0325, -0.143, 0, elbows[1]).rotation.z = Math.PI / 2;
-
-    // La cara: redonda y llena, con papada; la nariz ancha de punta redonda y las orejas de adulta
-    const face = mood => faceTex('#C38F6F', 'rgba(180,85,70,.18)', (g, soft) => {
+    const silver = kidMat(0xC9CCD1, { roughness: .22, metalness: 1 });
+    kidPart(new THREE.TorusGeometry(0.0222, 0.0036, 10, 30), silver, 0, -0.142, 0.001, elbows[1]).rotation.x = Math.PI / 2;
+    kidPart(new THREE.CylinderGeometry(0.0115, 0.0115, 0.005, 26), silver, 0.0235, -0.142, 0, elbows[1]).rotation.z = Math.PI / 2;
+    kidPart(new THREE.CylinderGeometry(0.0092, 0.0092, 0.0015, 24), std({ color: 0xF2F2EE, roughness: .2, clearcoat: 1 }), 0.0266, -0.142, 0, elbows[1]).rotation.z = Math.PI / 2;
+    caras(['normal', 'feliz', 'sorpresa', 'enojada'], (mood, g, soft) => {
       const r = rng(919), angry = mood === 'enojada', happy = mood === 'feliz';
       const ln = (pts, w, c) => {
         g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath();
@@ -4307,7 +4092,7 @@
         const [bx, by] = facePx(s * 0.036, 0.042);
         g.save();
         if (angry) { g.translate(bx, by); g.rotate(-s * 0.42); g.translate(-bx, -by + 4); }
-        brow(g, s, 0.036, 0.042 + (mood === 'sorpresa' ? 0.006 : 0), 48, angry ? 2 : 7, '#3A2C26', angry ? 4.6 : 2.8, 61);
+        brow(g, s, 0.036, 0.042 + (mood === 'sorpresa' ? 0.006 : 0), 56, angry ? 2 : 6, '#241B18', angry ? 6.4 : 6, 61);
         g.restore();
         if (angry) ln([[s * 0.006, 0.047], [s * 0.004, 0.034]], 2.2, 'rgba(95,45,32,.5)');
       });
@@ -4335,128 +4120,55 @@
         g.fillStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.ellipse(mx + 4, my + 9, 8, 2, 0, 0, Math.PI * 2); g.fill();
       }
     });
-    m.faces = { normal: face('normal'), feliz: face('feliz'), sorpresa: face('sorpresa'), enojada: face('enojada') };
-    m.faceMat = std({ map: m.faces.normal, roughness: .62 }); m.mood = 'normal';
-    kidPart(headGeo(0.01), m.faceMat, 0, 0, 0, head);
-    m.eyes = [-1, 1].map(s => kidEye(head, s, { iris: 0x24160E, skinM: skin, lash: 0x1C130E, lashW: 0.0013, lashes: false, open: -0.42 }));
-    m.eyes.forEach(e => e.lid.parent.parent.scale.setScalar(0.88));          // ojos de adulta, más chicos para la cara
-    kidPart(new THREE.SphereGeometry(0.06, 24, 16), skin, 0, -0.078, 0.028, head).scale.set(1, 0.5, 0.85);    // papada
-    kidPart(new THREE.SphereGeometry(0.0125, 16, 12), skin, 0, -0.02, 0.0948, head).scale.set(1.15, 0.85, 0.8);  // punta de la nariz
-    const nostrilM = kidMat(0x4A2218, { roughness: .9 });
-    [-1, 1].forEach(s => {
-      kidPart(new THREE.SphereGeometry(0.0078, 12, 10), skin, s * 0.0125, -0.0225, 0.089, head);              // aletas anchas
-      kidPart(new THREE.SphereGeometry(0.0026, 8, 6), nostrilM, s * 0.0062, -0.0292, 0.0955, head).scale.set(1.4, 0.6, 0.9);
-      kidPart(new THREE.SphereGeometry(0.027, 12, 10), skin, s * 0.094, -0.01, -0.006, head).scale.set(0.5, 1.1, 0.7);   // orejas
+    // Pelo corto, oscuro con canas en las sienes: mechoncitos que salen de la coronilla, con volumen arriba y el fleco hacia la derecha de ella
+    casco('#231D1A', 'rgba(150,144,138,.4)', 'rgba(8,6,5,.45)', 0.6, null);
+    const rh = rng(929), TILT = 0.6, eje = new V3(0, Math.cos(TILT), -Math.sin(TILT)), crown = new V3(0, 0.93, -0.37).normalize(), bangs = new V3(-0.8, -0.42, 0.2), pelo = [];
+    const neg = [0x1D1816, 0x26201D, 0x332B27].map(c => new THREE.Color(c)), cana = [0x57524E, 0x7A746F].map(c => new THREE.Color(c));
+    sphereDirs(1500).forEach(([x, y, z]) => {
+      const d = new V3(x, y, z); if (d.dot(eje) < Math.cos(1.44)) return;
+      const bang = z > 0.4 && y > 0.3, grey = rh() < (Math.abs(x) > 0.6 ? 0.42 : 0.12), t = d.clone().multiplyScalar(d.dot(crown)).sub(crown);
+      if (bang) t.lerp(bangs, 0.7); t.addScaledVector(d, -t.dot(d)).normalize().addScaledVector(d, .1 + .24 * Math.max(0, y)); t.x += (rh() - .5) * .35; t.z += (rh() - .5) * .3;
+      const c = (grey ? cana : neg)[(rh() * (grey ? 2 : 3)) | 0];
+      pelo.push({ p: new V3(x * .106, y * .112, z * .109), g: t.normalize(), l: (bang ? 0.05 : 0.032 + 0.016 * Math.max(0, y)) * (.8 + rh() * .5), r: 0.0022, w: 0.0031, v: .3, a: rh() * 6.3, c });
     });
+    m.hair = kidPart(rizos(pelo, 5, 3), peloM, 0, 0, 0, head);
 
-    // Pelo corto, oscuro con canas: un casco pegado a la cabeza, echado para atrás (la frente libre arriba y la nuca tapada),
-    // y encima mechoncitos cortos que salen de la coronilla hacia afuera, con volumen arriba, las patillas cortas y el fleco
-    // peinado hacia la derecha de ella. Tres de cada diez mechones son canas, más en las sienes
-    const TILT = 0.66, CAPL = 1.53;
-    const capTex = tex(256, 128, (g, w, h, r) => {
-      g.fillStyle = '#29221F'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1500; i++) {
-        const x = r() * w, c = r(); g.strokeStyle = c < .28 ? 'rgba(170,164,158,.45)' : c < .6 ? 'rgba(10,8,7,.45)' : 'rgba(80,68,60,.4)';
-        g.lineWidth = 1; g.beginPath(); g.moveTo(x, r() * h * 0.4); g.lineTo(x + (r() - .5) * 8, h); g.stroke();
-      }
-    }, 95);
-    const cap = kidPart(new THREE.SphereGeometry(0.1035, 40, 22, 0, Math.PI * 2, 0, CAPL), std({ map: capTex, roughness: .75 }), 0, 0.002, -0.002, head);
-    cap.scale.set(1, 1.06, 1.03); cap.rotation.x = -TILT;
-    const rh = rng(929), tufts = [], hairAx = new V3(0, Math.cos(TILT), -Math.sin(TILT)), crown = new V3(0, 0.93, -0.37).normalize(), bangs = new V3(-0.8, -0.45, 0.2);
-    const onSkull = (v, off) => { const d = v.clone().normalize(), R = 0.1035 + off; return [d.x * R, d.y * R * 1.06, d.z * R * 1.03]; };
-    sphereDirs(520).forEach(([x, y, z]) => {
-      const d = new V3(x, y, z);
-      if (d.dot(hairAx) < Math.cos(CAPL - 0.1)) return;                 // solo donde hay pelo
-      const bang = z > 0.45 && y > 0.25, grey = rh() < (Math.abs(x) > 0.55 ? 0.45 : 0.28);
-      const t = d.clone().multiplyScalar(d.dot(crown)).sub(crown);        // lejos de la coronilla; el fleco, de lado y para abajo
-      if (bang) t.lerp(bangs, 0.7);
-      t.addScaledVector(d, -t.dot(d)).normalize();
-      const L = (bang ? 0.05 : 0.022 + 0.022 * Math.max(0, y)) * (0.8 + rh() * 0.4), vol = 0.004 + 0.012 * Math.max(0, y) ** 2, pts = [];
-      for (let k = 0; k <= 4; k++) { const s = k / 4; pts.push(onSkull(d.clone().addScaledVector(t, s * L / 0.1035), 0.002 + vol * Math.sin(Math.PI * Math.min(1, s * 1.3)) + 0.004 * s)); }
-      tufts.push(lock(pts, 0.0062 * (0.8 + rh() * 0.4), grey ? '#6F6A65' : '#1F1917', grey ? '#B2ACA6' : '#3B322E', 0.6, 8, 5, 0.5));
-    });
-    m.hair = kidPart(mergeGeo(tufts), hairMat(), 0, 0, 0, head);
-
-    // Jeans celestes desteñidos (en las dos fotos): más claros adelante, la sarga en diagonal y las costuras de hilo naranja
-    const denim = tex(128, 128, (g, w, h, r) => {
-      g.fillStyle = '#8CB0D4'; g.fillRect(0, 0, w, h);
-      const fade = g.createLinearGradient(0, 0, w, 0);
-      [[0, 'rgba(235,244,252,.35)'], [0.22, 'rgba(60,95,140,.12)'], [0.5, 'rgba(235,244,252,.12)'], [0.78, 'rgba(60,95,140,.12)'], [1, 'rgba(235,244,252,.35)']].forEach(([k, c]) => fade.addColorStop(k, c));
-      g.fillStyle = fade; g.fillRect(0, 0, w, h);
-      g.strokeStyle = 'rgba(50,80,125,.16)'; g.lineWidth = 1;
-      for (let i = -h; i < w; i += 3) { g.beginPath(); g.moveTo(i, h); g.lineTo(i + h, 0); g.stroke(); }
-      speckle(g, w, h, r, 900, ['rgba(255,255,255,.14)', 'rgba(40,70,110,.12)'], [1, 2]);
-      g.strokeStyle = 'rgba(205,150,80,.5)'; g.setLineDash([3, 3]); [32, 96].forEach(x => { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }); g.setLineDash([]);
+    // Jeans celestes desteñidos: más claros en los muslos, costuras de hilo naranja y arrugas en el ruedo
+    const denim = tex(1024, 512, (g, w, h, r) => {
+      g.fillStyle = '#7FA3C8'; g.fillRect(0, 0, w, h); const px = 512 / 0.34, X = x => 256 + x * px;
+      const mancha = (x, y, rx, ry, c) => { g.save(); g.translate(x, y); g.scale(rx, ry); const q = g.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, c); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(-1, -1, 2, 2); g.restore(); };
+      [-1, 1].forEach(s => mancha(X(s * 0.078), h * .5, 85, 420, 'rgba(226,238,250,.4)')); mancha(X(0), h * .55, 40, 300, 'rgba(40,70,115,.35)');
+      speckle(g, w, h, r, 9000, ['rgba(255,255,255,.12)', 'rgba(40,70,110,.12)'], [1, 2.4]);
+      g.strokeStyle = 'rgba(205,150,80,.55)'; g.lineWidth = 2; g.setLineDash([6, 4]); [600, 940].forEach(x => { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }); g.setLineDash([]);
     }, 93);
-    const jeans = kidMat(0xffffff, { map: denim, roughness: .9, side: THREE.DoubleSide });
-    kidPart(adultTorso([[0.116, 0.415], [0.14, 0.435], [0.151, 0.46], [0.155, 0.49], [0.154, 0.53], [0.15, 0.57], [0.146, 0.61]], 0.74, fullFigure(0, 0.02, 0.032)), jeans, 0, 0, 0, body);
-    legs.forEach((l, i) => {
-      kidPart(new THREE.CylinderGeometry(0.08, 0.068, 0.255, 18, 1, true), jeans, 0, -0.112, 0, l);
-      kidPart(new THREE.SphereGeometry(0.068, 14, 10), jeans, 0, 0, 0, knees[i]);
-      kidPart(new THREE.CylinderGeometry(0.066, 0.058, 0.21, 16, 1, true), jeans, 0, -0.1, 0, knees[i]);
-      kidPart(new THREE.CylinderGeometry(0.061, 0.064, 0.035, 16, 1, true), jeans, 0, -0.215, 0, knees[i]);     // el ruedo arrugado sobre el tenis
-      kidPart(new THREE.TorusGeometry(0.063, 0.006, 6, 20), jeans, 0, -0.232, 0, knees[i]).rotation.x = Math.PI / 2;
-    });
-    // Tenis negros de tela con suela blanca y cordones negros (foto en la sala)
-    feet.forEach(f => sneaker(f, { sole: 0xF2F0EA, upper: 0x1B1C1F, panel: 0x232428, toe: 0x1E1F23, lace: 0x2A2B2F }));
-    // Pecho, bajo el escote de las blusas
-    kidPart(adultTorso([[0.138, 0.72], [0.138, 0.755], [0.132, 0.79], [0.12, 0.82], [0.101, 0.843], [0.078, 0.862], [0.059, 0.877], [0.05, 0.895]], 0.74, fullFigure(0.036, 0, 0)), skin, 0, 0, 0, body);
-
-    // Blusa: suelta, cae del busto hasta la cadera y tapa la pretina del jeans. Tela con pliegues que caen, costuras a los
-    // lados y el ruedo pespunteado; el escote en V se recorta en el lienzo (vj: la fila del torno donde termina, 0 abajo y 1
-    // arriba; vw: el ancho arriba) y lleva un borde un poco más oscuro. extra pinta lo demás
-    const BLOUSE = [[0.16, 0.485], [0.16, 0.52], [0.156, 0.56], [0.152, 0.6], [0.149, 0.64], [0.147, 0.68], [0.147, 0.72], [0.146, 0.755],
-      [0.14, 0.79], [0.128, 0.82], [0.108, 0.843], [0.084, 0.862], [0.064, 0.877], [0.054, 0.886]];
-    const blouse = (base, fold, trim, vj, vw, extra, seed) => {
-      const t = tex(512, 256, (g, w, h, r) => {
-        g.fillStyle = base; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 26; i++) {
-          const x = r() * w, ww = 6 + r() * 22, gr = g.createLinearGradient(x - ww, 0, x + ww, 0);
-          gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, r() < .55 ? fold : 'rgba(255,255,255,.07)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = gr; g.fillRect(x - ww, h * 0.3, 2 * ww, h * 0.7);
-        }
-        speckle(g, w, h, r, 2000, ['rgba(255,255,255,.035)', 'rgba(0,0,0,.08)'], [1, 2]);
-        g.fillStyle = 'rgba(0,0,0,.1)'; [128, 384].forEach(x => g.fillRect(x - 1, 0, 2, h));
-        g.strokeStyle = 'rgba(0,0,0,.18)'; g.setLineDash([4, 4]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, h - 8); g.lineTo(w, h - 8); g.stroke(); g.setLineDash([]);
-        const vy = (1 - vj) * h, V = k => { g.beginPath(); g.moveTo(w / 2 - vw * w - k, -2); g.lineTo(w / 2, vy + k); g.lineTo(w / 2 + vw * w + k, -2); g.closePath(); };
-        g.fillStyle = trim; V(7); g.fill();
-        if (extra) extra(g, w, h, vy);
-        g.globalCompositeOperation = 'destination-out'; V(0); g.fill(); g.globalCompositeOperation = 'source-over';
-      }, seed);
-      t.wrapT = THREE.ClampToEdgeWrapping;
-      kidPart(adultTorso(BLOUSE, 0.74, fullFigure(0.042, 0.035, 0.035, 0.11)), std({ map: t, roughness: .75, side: THREE.DoubleSide, alphaTest: 0.5 }), 0, 0, 0, body);
+    const figura = fullFigure(0.03, 0.036, 0.034, 0.1), curvas = kit.curva([[0.46, 0.158], [0.56, 0.156], [0.64, 0.15], [0.72, 0.146], [0.78, 0.139], [0.82, 0.128], [0.86, 0.11]]);
+    pantalon({ fin: 0.462, r0: 0.08, r1: 0.058, abre: 0, largoP: true, cad: 0.153, alto: 0.62, arruga: .45, vuelo: 0.035, bulto: fullFigure(0, 0.015, 0.03), color: 0xffffff, mat: tela(sarga, .5, { map: denim, vertexColors: true, side: THREE.DoubleSide }) });
+    tenis({ malla: '#1D1E21', panel: '#141517', lengua: '#232428', detalle: null, cordon: 0x2E2F33, suela: 0xEFEBE2 });
+    const pecho = camisa({ piel: true, cuelloP: 0.05, perfil: curvas, plano: .74, bulto: figura, hol: -0.01, largo: 0.05, r0: 0.039, r1: 0.039, clav: 0.034, ruedo: 0.7, dobla: 0, fondo: 0.18, h: 0.0115, mat: skin });
+    // Blusa suelta de manga corta: cae del busto a la cadera, redondeada abajo, con el cuello en V y su borde
+    const blusa = (fondo, borde, pico, largo, dibuja) => {
+      const t = tex(1024, 512, (g, w, h, r) => { g.fillStyle = fondo; g.fillRect(0, 0, w, h); speckle(g, w, h, r, 4000, ['rgba(255,255,255,.03)', 'rgba(0,0,0,.05)'], [1, 2.4]); if (dibuja) dibuja(g, x => 256 + x * 512 / 0.42, y => h - (y - 0.46) * 512 / 0.42); }, 97);
+      const c = camisa({ largo, r0: 0.055, r1: 0.069, perfil: curvas, plano: .74, bulto: figura, hol: 0.004, clav: 0.043, ruedo: 0.478, curva: 0.014, cuelloR: 0.06, pico, abreV: .5, dobla: .7, pared: 0.021, fondo: 0.2, h: 0.0092, mat: tela(punto, .12, { map: t, roughness: .6, sheen: .6, sheenColor: new THREE.Color(borde), side: THREE.DoubleSide }) });
+      const bM = kidMat(borde, { roughness: .7, side: THREE.DoubleSide });
+      [-1, 1].forEach(s => kidPart(hoja(16, 2, (u, v) => { const y = pico - 0.004 + (0.892 - pico) * u, x = (y - pico) * .5 / .88 - 0.004 + v * 0.017; return [s * x, y - PT, Math.max(pecho.frente(s * x, y), 0.028) + 0.009 + 0.002 * Math.sin(v * Math.PI)]; }), bM, 0, 0, 0, torso));
+      return c;
     };
-    // La verde (foto de pie): cuello en V con su costura al centro y manga corta ancha, doblada en el ruedo
     const verde = outfit(() => {
-      blouse('#1FA86B', 'rgba(0,45,22,.13)', '#178A57', 8.4 / 13, 0.085, (g, w, h, vy) => {
-        g.strokeStyle = 'rgba(0,50,25,.28)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(w / 2, vy); g.lineTo(w / 2, vy + 34); g.stroke();
-      }, 97);
-      const green = kidMat(0x1C9E64, { roughness: .75 }), cuff = kidMat(0x178A57, { roughness: .75 });
-      arms.forEach(a => {
-        kidPart(new THREE.SphereGeometry(0.052, 16, 12), green, 0, -0.012, 0, a);
-        kidPart(new THREE.CylinderGeometry(0.057, 0.06, 0.1, 18, 1, true), green, 0, -0.058, 0, a).material.side = THREE.DoubleSide;
-        kidPart(new THREE.TorusGeometry(0.06, 0.01, 8, 22), cuff, 0, -0.106, 0, a).rotation.x = Math.PI / 2;
-      });
+      blusa('#17A06A', 0x128A58, 0.782, 0.15, (g, X, Y) => { g.strokeStyle = 'rgba(0,50,25,.35)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(0), Y(0.782)); g.lineTo(X(0), Y(0.74)); g.stroke(); });
     });
-    // La azul (foto en la sala): escote más cerrado con un nudo de la misma tela, la cadenita plateada y manga corta; los
-    // lentes de sol de carey con los vidrios color miel, subidos en la cabeza
+    // La azul: con el nudo de la misma tela bajo el escote, sus tiritas, la cadenita, y los lentes de sol subidos en la cabeza
     const azul = outfit(() => {
-      blouse('#1E80DA', 'rgba(0,20,60,.15)', '#1868B5', 9.5 / 13, 0.07, (g, w, h, vy) => {
-        g.strokeStyle = 'rgba(0,20,60,.3)'; g.lineWidth = 1.4;                        // frunces que salen del nudo
-        [-1, 1].forEach(s => [0, 1, 2].forEach(k => { g.beginPath(); g.moveTo(w / 2 + s * 6, vy + 4); g.quadraticCurveTo(w / 2 + s * (18 + k * 10), vy + 14 + k * 6, w / 2 + s * (26 + k * 16), vy + 30 + k * 12); g.stroke(); }));
-        g.strokeStyle = 'rgba(222,224,230,.95)'; g.lineWidth = 1.4;                  // la cadenita
-        g.beginPath(); g.moveTo(w / 2 - 0.07 * w - 16, 0); g.quadraticCurveTo(w / 2, vy + 50, w / 2 + 0.07 * w + 16, 0); g.stroke();
-      }, 98);
-      const blue = kidMat(0x1B79CF, { roughness: .7 });
-      [-1, 1].forEach(s => { const k = kidPart(new THREE.SphereGeometry(0.014, 12, 9), blue, s * 0.011, 0.828, 0.092, body); k.scale.set(1.5, 0.8, 0.6); k.rotation.z = s * 0.5; });
-      kidPart(new THREE.SphereGeometry(0.0095, 10, 8), blue, 0, 0.826, 0.097, body);
-      arms.forEach(a => {
-        kidPart(new THREE.SphereGeometry(0.052, 16, 12), blue, 0, -0.012, 0, a);
-        kidPart(new THREE.CylinderGeometry(0.056, 0.064, 0.125, 18, 1, true), blue, 0, -0.06, 0, a).material.side = THREE.DoubleSide;
-        kidPart(new THREE.TorusGeometry(0.064, 0.004, 6, 22), blue, 0, -0.122, 0, a).rotation.x = Math.PI / 2;
+      const c = blusa('#1C7CD6', 0x1868B5, 0.79, 0.155, (g, X, Y) => {
+        g.strokeStyle = 'rgba(0,20,60,.28)'; g.lineWidth = 2.5; [-1, 1].forEach(s => [0, 1, 2, 3].forEach(k => { g.beginPath(); g.moveTo(X(s * 0.008), Y(0.762)); g.quadraticCurveTo(X(s * (0.03 + k * .012)), Y(0.765 - k * .02), X(s * (0.06 + k * .02)), Y(0.76 - k * .035)); g.stroke(); }));
       });
+      const blue = kidMat(0x1B79CF, { roughness: .6, normalMap: punto, side: THREE.DoubleSide }), z = c.frente(0, 0.762);
+      [-1, 1].forEach(s => { const k = kidPart(new THREE.SphereGeometry(0.013, 18, 12), blue, s * 0.014, 0.764 - PT, z + 0.002, torso); k.scale.set(1.5, 0.8, 0.6); k.rotation.z = s * 0.4;
+        kidPart(hoja(12, 2, (u, v) => { const y = 0.758 - 0.07 * u, x = s * (0.004 + 0.02 * u); return [x + (v - .5) * 0.006, y - PT, c.frente(x, y) + 0.004]; }), blue, 0, 0, 0, torso); });
+      kidPart(new THREE.SphereGeometry(0.009, 14, 10), blue, 0, 0.763 - PT, z + 0.006, torso);
+      const cad = Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1, x = u * 0.05, y = 0.815 + 0.055 * u * u; return new V3(x, y - PT, pecho.frente(x, y) + 0.0025); });
+      kidPart(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cad), 48, 0.0011, 5), silver, 0, 0, 0, torso);
       // Los lentes se arman puestos (a la altura de los ojos) y se giran hacia arriba sobre un eje encima de las orejas
-      const sg = new THREE.Group(); sg.position.set(0, 0.022, -0.012); sg.rotation.x = -0.95; head.add(sg);
+      const sg = new THREE.Group(); sg.position.set(0, 0.03, -0.008); sg.scale.setScalar(1.1); sg.rotation.x = -0.95; head.add(sg);
       const frameM = kidMat(0x5A3419, { roughness: .35 }), lensM = std({ color: 0xC0772E, roughness: .1, metalness: .3, transparent: true, opacity: .75 });
       [-1, 1].forEach(s => {
         kidPart(new THREE.SphereGeometry(0.024, 18, 12), lensM, s * 0.036, -0.01, 0.104, sg).scale.set(1.3, 0.95, 0.28);
@@ -5543,7 +5255,8 @@
     if (P.kind === 'swing' || P.kind === 'slide' || P.kind === 'hammock') { playPose(P, t); return; }
     if (P.kind === 'sit') {
       const ad = kid.adult;                                   // Maritza no columpia los pies: los deja quietos, casi en el piso
-      kid.root.position.set(X(P.hx), FL + P.seat + (ad ? 0.04 : 0.02) - 0.52 * s, Z(P.hy)); kid.root.rotation.set(0, P.face, 0);
+      const hx = P.borde ? P.borde + 0.18 * s : P.hx;                    // la rodilla cae justo delante del asiento, según el largo de la pierna
+      kid.root.position.set(X(hx), FL + P.seat + (ad ? 0.04 : 0.02) - 0.52 * s, Z(P.hy)); kid.root.rotation.set(0, P.face, 0);
       kid.body.rotation.set(-0.12, 0, 0); kid.body.position.y = Math.sin(t * 2.4) * 0.003;
       [0, 1].forEach(i => {
         kid.legs[i].rotation.x = ad ? -1.4 : -1.5; kid.knees[i].rotation.x = ad ? 1.4 : 1.35 + Math.sin(t * 3 + i * Math.PI) * 0.22;   // columpia los pies
@@ -5564,7 +5277,7 @@
   const nearPoint = (px, py) => (x, y) => Math.hypot(x - px, y - py);
   const THINGS = [
     ...[4.49, 5.55].map(y => ({ d: nearPoint(4.75, y), r: 0.7, label: () => 'Sentarse', icon: () => 'sit',
-      act: () => startPose({ kind: 'sit', hx: 5.4, hy: y, cx: 4.9, cy: y, seat: 0.52, face: -Math.PI / 2, look: 0.95 }) })),
+      act: () => startPose({ kind: 'sit', borde: 5.12, hx: 5.4, hy: y, cx: 4.9, cy: y, seat: 0.52, face: -Math.PI / 2, look: 0.95 }) })),
     { d: nearRect(0.96, 2.96, 0.04, 1.2), r: 0.45, label: () => 'Acostarse', icon: () => 'bed',
       act: () => startPose({ kind: 'lie', hx: 2.64, hy: 0.62, dx: 1, dy: 0, psi: -Math.PI / 2, top: 0.53, cx: 1.95, cy: 0.62, look: 0.75 }) },
     { d: nearRect(0.04, 2.04, 4.04, 5.56), r: 0.45, label: () => 'Acostarse', icon: () => 'bed',
@@ -5739,45 +5452,75 @@
   const dog = new THREE.Group(); dog.visible = false; house.add(dog);
   const dogBody = new THREE.Group(); dog.add(dogBody);
   const DOG = { x: 4.4, y: 6.6, h: FL, yaw: Math.PI, phase: 0, amp: 0, sit: 0, chase: 0, barkAt: 0, far: 0, pet: 0, lick: 0 };
-  {
-    // Chihuahua de unos 0.22 m a la cruz: lomo, cabeza y orejas negras; pecho, panza, patas, la franja de la cara y el hocico
-    // blancos. Cabeza de manzana, ojos grandes, orejas grandes y paradas, patas delgadas y la cola enroscada hacia arriba
-    const blackF = kidMat(0x1E1B1A, { roughness: .8 }), white = kidMat(0xF3F0EA, { roughness: .85 }), pinkM = kidMat(0xE8A0A8, { roughness: .6 });
-    const eyeM = kidMat(0x0B0909, { roughness: .12 }), part = (g, m, x, y, z, p = dogBody) => kidPart(g, m, x, y, z, p);
-    const ball = r => new THREE.SphereGeometry(r, 18, 14);
-    part(ball(1), blackF, 0, 0.175, -0.01).scale.set(0.075, 0.07, 0.13);                  // lomo
-    part(ball(1), white, 0, 0.15, 0.015).scale.set(0.06, 0.05, 0.105);                    // panza
-    part(ball(1), white, 0, 0.2, 0.095).scale.set(0.058, 0.07, 0.06);                     // pecho
-    part(new THREE.CylinderGeometry(0.032, 0.04, 0.08, 12), blackF, 0, 0.245, 0.115).rotation.x = 0.5;   // cuello
-    const collar = part(new THREE.TorusGeometry(0.036, 0.008, 8, 18), kidMat(0xC0392B, { roughness: .5 }), 0, 0.24, 0.12);
-    collar.rotation.x = Math.PI / 2 + 0.5;
-    part(new THREE.CylinderGeometry(0.01, 0.01, 0.003, 10), kidMat(0xD4A93A, { roughness: .3, metalness: .6 }), 0, 0.212, 0.152).rotation.x = Math.PI / 2 + 0.3;
+  // Se arma la primera vez que se entra al juego, para no atrasar la carga de la página
+  let armaPerro = () => {
+    armaPerro = () => {};
+    // Chihuahua de unos 0.22 m a la cruz, esculpido de una pieza (cuerpo.js): lomo, cabeza y orejas negras; pecho, panza, patas, la
+    // franja de la cara y el hocico blancos, con el borde del pelo irregular. Cabeza de manzana, ojos grandes, orejas grandes y
+    // paradas con el hueco rosado, patas delgadas con sus deditos y la cola enroscada hacia arriba
+    const { ss, une, resta, cono, elip, red, geometria } = TALLER(THREE), H = matchMedia('(pointer: coarse)').matches ? 1.3 : 1;
+    const pelo = std({ vertexColors: true, roughness: .8, sheen: .35, sheenColor: new THREE.Color(0x8A8078), sheenRoughness: .5 }), eyeM = std({ color: 0x120A07, roughness: .1, clearcoat: 1, clearcoatRoughness: .04 }), hocicoM = std({ color: 0x0C0A0A, roughness: .35, clearcoat: .5 });
+    const NEG = new THREE.Color(0x1E1B1A).toArray(), BLA = new THREE.Color(0xF3F0EA).toArray(), ROS = new THREE.Color(0xDB9AA0).toArray(), mez = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+    const part = (g, m, x, y, z, p = dogBody) => kidPart(g, m, x, y, z, p), ball = r => new THREE.SphereGeometry(r, 28, 20);
+    const borde = (x, y, z) => 0.0028 * Math.sin(x * 310 + y * 170) + 0.0024 * Math.sin(z * 260 - y * 230 + x * 90), uv = (c, x, y, z) => [(c === 2 ? z : x) * 8, (c === 3 ? z : y) * 8];
+    const talla = (f, a, b, h, color, p, x = 0, y = 0, z = 0) => part(geometria(red(f, a, b, h * H), { uv, color }), pelo, x, y, z, p);
+    // Cuerpo: costillas, cintura, grupa, muslos y cuello
+    talla((x, y, z) => {
+      const ax = Math.abs(x);
+      let d = une(elip(x, y - 0.18, z - 0.052, 0.054, 0.066, 0.072), elip(x, y - 0.185, z + 0.075, 0.049, 0.05, 0.062), 0.05);
+      d = une(d, cono(x, y, z, 0, 0.2, 0.075, 0, 0.278, 0.138, 0.043, 0.031), 0.03);
+      d = une(d, elip(ax - 0.036, y - 0.152, z + 0.083, 0.021, 0.042, 0.034), 0.018);
+      return une(d, elip(ax - 0.038, y - 0.165, z - 0.072, 0.02, 0.036, 0.026), 0.02);
+    }, [-0.075, 0.09, -0.15], [0.075, 0.32, 0.18], 0.0062, (x, y, z) => {
+      const e = borde(x, y, z), panza = ss(0.006, -0.006, y - 0.142 - 0.22 * Math.max(0, z - 0.02) + e), pecho = ss(-0.006, 0.006, z - 0.112 + (y - 0.2) * 0.75 - Math.abs(x) * 0.5 + e) * ss(0.262, 0.25, y);
+      return mez(NEG, BLA, Math.max(panza, pecho));
+    }, dogBody);
+    const collar = part(new THREE.TorusGeometry(0.0365, 0.0055, 10, 36), kidMat(0xC0392B, { roughness: .5 }), 0, 0.243, 0.111); collar.rotation.x = Math.PI / 2 + 0.68; collar.scale.z = 1.5;
+    part(new THREE.CylinderGeometry(0.01, 0.01, 0.0025, 22), kidMat(0xD4A93A, { roughness: .3, metalness: .9 }), 0, 0.209, 0.144).rotation.x = Math.PI / 2 + 0.3;
     const head = new THREE.Group(); head.position.set(0, 0.29, 0.15); dogBody.add(head);
-    part(ball(0.066), blackF, 0, 0, 0, head).scale.set(1, 0.95, 0.95);                   // cabeza de manzana
-    part(ball(1), white, 0, 0.004, 0.05, head).scale.set(0.024, 0.05, 0.02);              // franja blanca de la cara
-    part(ball(1), white, 0, -0.024, 0.058, head).scale.set(0.03, 0.024, 0.036);           // hocico corto
-    part(ball(0.009), eyeM, 0, -0.016, 0.093, head);                                       // nariz
+    // Cabeza de manzana: frente redonda, el escalón antes del hocico, las cuencas de los ojos y la boca
+    talla((x, y, z) => {
+      const ax = Math.abs(x);
+      let d = une(elip(x, y - 0.006, z + 0.006, 0.0615, 0.057, 0.059), elip(ax - 0.026, y + 0.022, z - 0.028, 0.026, 0.024, 0.028), 0.02);
+      d = une(d, cono(x, y, z, 0, -0.021, 0.036, 0, -0.024, 0.076, 0.025, 0.0155), 0.014);
+      d = une(d, elip(ax - 0.007, y + 0.029, z - 0.078, 0.0105, 0.009, 0.012), 0.006);
+      d = resta(d, elip(ax - 0.032, y - 0.011, z - 0.057, 0.015, 0.013, 0.012), 0.008);
+      return resta(d, elip(x, y + 0.0385, z - 0.074, 0.016, 0.0016, 0.026), 0.003);
+    }, [-0.07, -0.062, -0.075], [0.07, 0.072, 0.104], 0.0046, (x, y, z) => {
+      const e = borde(x, y, z), ax = Math.abs(x), fr = ss(0.004, -0.004, ax - 0.009 - 0.09 * Math.max(0, 0.05 - y) * ss(0.06, 0, y) + e * .5) * ss(0, 0.02, z), ho = ss(-0.005, 0.005, z - 0.046 - Math.max(0, y + 0.006) * 1.6 + e), qu = ss(0.004, -0.006, y + 0.04 + e) * ss(-0.01, 0.01, z);
+      const c = mez(NEG, BLA, Math.max(fr, ho, qu)); return mez(c, NEG, .85 * Math.exp(-(((y + 0.0385) / 0.0022) ** 2)) * ss(0.055, 0.066, z));
+    }, head);
+    part(ball(1), hocicoM, 0, -0.0145, 0.0925, head).scale.set(0.0095, 0.0072, 0.007);                                       // nariz
     [-1, 1].forEach(s => {
-      part(ball(0.015), eyeM, s * 0.031, 0.012, 0.047, head);                             // ojos grandes
-      part(ball(0.004), kidMat(0xffffff, { emissive: 0xffffff, emissiveIntensity: .5 }), s * 0.031 - 0.005, 0.018, 0.061, head);
-      const ear = new THREE.Group(); ear.position.set(s * 0.042, 0.05, -0.008); ear.rotation.set(-0.15, 0, -s * 0.5); head.add(ear);
-      part(new THREE.ConeGeometry(0.03, 0.085, 4), blackF, 0, 0.038, 0, ear).scale.z = 0.35;   // orejas grandes y paradas
-      part(new THREE.ConeGeometry(0.018, 0.06, 3), pinkM, 0, 0.034, 0.008, ear).scale.z = 0.3;
+      part(ball(0.0138), eyeM, s * 0.031, 0.011, 0.0415, head);                                                            // ojos grandes, con el párpado
+      part(ball(0.0026), glintM, s * 0.031 + 0.004, 0.0165, 0.0535, head);
+      const pa = part(new THREE.TorusGeometry(0.0132, 0.0022, 8, 28), hocicoM, s * 0.0325, 0.011, 0.047, head); pa.rotation.y = s * 0.5; pa.scale.y = .92;
+      const ear = new THREE.Group(); ear.position.set(s * 0.04, 0.044, -0.008); ear.rotation.set(-0.12, s * 0.35, -s * 0.5); head.add(ear);
+      const oreja = (x, y, z) => { const w = 0.029 * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, y) / 0.092, 1.7))); return resta(Math.max(elip(x, y - 0.03, z, 0.031, 0.064, 0.0135), -0.012, (Math.abs(x) - w) * .75), Math.max(elip(x, y - 0.032, z - 0.0135, 0.0195, 0.046, 0.0112), -0.01), 0.003); };
+      talla(oreja, [-0.037, -0.042, -0.022], [0.037, 0.102, 0.022], 0.0038, (x, y, z, nx, ny, nz) => mez(NEG, ROS, ss(.25, .6, nz) * ss(0.0215, 0.0165, Math.abs(x)) * ss(0.084, 0.07, y) * ss(-0.02, 0, y)), ear);
     });
-    const tongue = part(ball(1), kidMat(0xE57B8B, { roughness: .5 }), 0, -0.042, 0.07, head); tongue.scale.set(0.012, 0.004, 0.018);
-    const legs = [[-1, 0.075], [1, 0.075], [-1, -0.085], [1, -0.085]].map(([s, z]) => {   // patas delgadas, con la patita blanca
-      const g = new THREE.Group(); g.position.set(s * 0.042, 0.16, z); dogBody.add(g);
-      part(new THREE.CylinderGeometry(0.015, 0.012, 0.15, 8), z > 0 ? white : blackF, 0, -0.075, 0, g);
-      part(ball(0.016), white, 0, -0.152, 0.005, g).scale.set(1, 0.7, 1.2);
+    const tongue = part(ball(1), kidMat(0xE57B8B, { roughness: .35 }), 0, -0.042, 0.078, head); tongue.scale.set(0.0095, 0.003, 0.019); tongue.rotation.x = .35;
+    // Patas delgadas: el codo o la rodilla, la canilla y la patita blanca con sus dedos
+    const legs = [[-1, 0.075], [1, 0.075], [-1, -0.085], [1, -0.085]].map(([s, z]) => {
+      const g = new THREE.Group(), tras = z < 0; g.position.set(s * 0.04, 0.16, z); dogBody.add(g);
+      const f = (x, y, z) => {
+        let d = tras ? une(une(cono(x, y, z, 0, 0, 0.002, 0, -0.058, 0.016, 0.024, 0.0125), cono(x, y, z, 0, -0.058, 0.016, 0, -0.1, -0.02, 0.0115, 0.0085), 0.008), cono(x, y, z, 0, -0.1, -0.02, 0, -0.15, -0.006, 0.0085, 0.0088), 0.006)
+          : une(cono(x, y, z, 0, 0, 0, 0, -0.06, -0.008, 0.02, 0.0115), cono(x, y, z, 0, -0.06, -0.008, 0, -0.15, 0, 0.0112, 0.0092), 0.008);
+        const pz = tras ? -0.002 : 0.004; d = une(d, elip(x, y + 0.153, z - pz - 0.004, 0.0135, 0.009, 0.0155), 0.006);
+        [-0.0085, 0, 0.0085].forEach(q => { d = une(d, elip(x - q, y + 0.155, z - pz - 0.0165 + Math.abs(q) * .4, 0.0046, 0.006, 0.0075), 0.002); });
+        return Math.max(d, -0.1625 - y);
+      };
+      talla(f, [-0.03, -0.168, -0.036], [0.03, 0.03, 0.036], 0.0038, (x, y, z) => mez(NEG, BLA, tras ? ss(0.005, -0.005, y + 0.082 + borde(x, y, z) * 2) : ss(0.006, -0.006, y - 0.012 + borde(x, y, z))), g);
       return g;
     });
     // Cola enroscada hacia arriba, negra con la punta blanca
-    const tail = new THREE.Group(); tail.position.set(0, 0.2, -0.13); dogBody.add(tail);
-    kidPart(lock([[0, 0, 0], [0, 0.05, -0.03], [0, 0.1, -0.02], [0, 0.12, 0.02], [0, 0.105, 0.05]], 0.012, 0x1E1B1A, 0xF3F0EA, 0.4, 16, 6),
-      std({ vertexColors: true, roughness: .8 }), 0, 0, 0, tail);
+    const tail = new THREE.Group(); tail.position.set(0, 0.2, -0.128); dogBody.add(tail);
+    const cola = [[0, -0.006, 0.012, .013], [0, 0.03, -0.018, .0115], [0, 0.068, -0.03, .0105], [0, 0.1, -0.02, .0095], [0, 0.118, 0.006, .0085], [0, 0.114, 0.032, .0072], [0, 0.098, 0.047, .0045]];
+    talla((x, y, z) => { let d = 1; for (let i = 0; i < cola.length - 1; i++) { const a = cola[i], b = cola[i + 1]; d = Math.min(d, cono(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], a[3], b[3])); } return d; },
+      [-0.02, -0.026, -0.046], [0.02, 0.134, 0.06], 0.0042, (x, y, z) => mez(NEG, BLA, ss(-0.006, 0.006, z - 0.012 + borde(x, y, z)) * ss(0.06, 0.07, y)), tail);
     Object.assign(DOG, { head, legs, tail, tongueM: tongue });
-    dressUp(dog, [], [blackF, white]);
-  }
+    dressUp(dog, [], [pelo]);
+  };
   ICONS.paw = '<circle cx="7" cy="9.5" r="1.8"/><circle cx="10.5" cy="6" r="1.8"/><circle cx="15" cy="6.3" r="1.8"/><circle cx="18.3" cy="10" r="1.7"/><path d="M8 17.5c0-3 2-5 4.5-5s4.5 2 4.5 5c0 2-1.6 2.5-2.8 2.2-1.1-.3-2.3-.3-3.4 0C9.6 20 8 19.5 8 17.5z"/>';
   // Ladrido de chihuahua: tres "yip" agudos, una sierra que baja por un filtro, con un soplo de ruido
   function woof() {
@@ -6504,7 +6247,7 @@
       setRoof(true); roofBtn.setAttribute('aria-pressed', 'true');
       Object.assign(fr, { jz: 0, jv: 0, waveEnd: 0, speed: 0 });
       ballHome(4.3, 5.0); ball.visible = true;                    // la pelota espera en la sala
-      dog.visible = true; dogHome();                               // Marshall llega con el niño
+      armaPerro(); dog.visible = true; dogHome();                               // Marshall llega con el niño
       playG.visible = true;                                        // la hamaca y el tobogán del patio
       hideStars();                                                 // estrellas nuevas cada vez que se entra
       $('#fh-minimap').hidden = !WORLD.map;
@@ -6549,7 +6292,7 @@
     if (preparing) return;
     preparing = true; setLoading('Preparando el juego…');
     requestAnimationFrame(() => setTimeout(() => {           // que alcance a pintarse el aviso antes de ponerse a armar
-      kidOf(who); warmUp(); go();
+      kidOf(who); armaPerro(); warmUp(); go();
       preparing = false; setLoading(null);
     }, 30));
   }

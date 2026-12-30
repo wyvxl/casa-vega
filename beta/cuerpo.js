@@ -117,13 +117,13 @@ window.TALLER = THREE => {
     o.bind(new THREE.Skeleton(huesos)); return o;
   }
   /* Rulos: cada uno es una cinta en espiral que sale de la cabeza y cae. lista: { p, g (hacia dónde crece), l (largo), r (radio de
-     la espiral), w (grueso), v (vueltas), a (giro), c (color) }. Los mechones se marcan con franjas claras y oscuras a lo largo */
+     la espiral), w (grueso), v (vueltas), a (giro), c (color) }; con eje(t, o) va por ese camino en vez de recto. Los mechones se marcan con franjas claras y oscuras a lo largo */
   function rizos(lista, seg = 17, rad = 4) {
     const P = [], N = [], K = [], I = [], V3 = THREE.Vector3, u = new V3(), v = new V3(), c = new V3(), c2 = new V3(), T = new V3(), n = new V3(), b = new V3();
     for (const q of lista) {
       const base = P.length / 3; u.set(q.g.y, q.g.z, -q.g.x).cross(q.g).normalize(); v.crossVectors(q.g, u);
       const en = (t, o) => { const a = q.a + t * q.v * Math.PI * 2, r = q.r * (.35 + .65 * ss(0, .3, t)) * (1 - .3 * t);
-        n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); o.copy(q.p).addScaledVector(q.g, q.l * t).addScaledVector(n, r); o.y -= q.l * .2 * t * t; return o; };   // la punta se dobla con su peso
+        n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); if (q.eje) return q.eje(t, o).addScaledVector(n, r); o.copy(q.p).addScaledVector(q.g, q.l * t).addScaledVector(n, r); o.y -= q.l * .2 * t * t; return o; };   // la punta se dobla con su peso
       for (let i = 0; i <= seg; i++) {
         const t = i / seg; en(t + .02, c2); en(t, c); T.subVectors(c2, c).normalize(); n.addScaledVector(T, -n.dot(T)).normalize(); b.crossVectors(T, n);
         const w = q.w * (i === seg ? .15 : 1 - .45 * t * t);
